@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
+import { analyzeQuery, orEq } from "@/lib/publicSearch";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -104,6 +105,8 @@ export default function GiftCardPublic() {
   });
 
   const [myGiftCards, setMyGiftCards] = useState([]);
+  // Recherche « Mes cartes » : téléphone (destinataire ou expéditeur) ou code GC-…
+  const [cardLookup, setCardLookup] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [createdGiftCard, setCreatedGiftCard] = useState(null);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -152,13 +155,14 @@ export default function GiftCardPublic() {
         .filter(Boolean)
         .map((value) => String(value).replace(/\s/g, '').replace(/-/g, ''))
         .filter((value) => value.length > 0);
-      const uniquePhones = [...new Set(phones)];
+      const lookup = analyzeQuery(cardLookup);
+      const uniquePhones = [...new Set([...phones, ...lookup.phones])];
 
-      if (uniquePhones.length === 0) { setMyGiftCards([]); setLoadingHistory(false); return; }
-
-      const orExpression = uniquePhones
-        .map((phone) => `recipient_phone.eq."${phone}",sender_phone.eq."${phone}"`)
-        .join(',');
+      const orExpression = orEq([
+        ...uniquePhones.flatMap((phone) => [["recipient_phone", phone], ["sender_phone", phone]]),
+        ["code", lookup.code],
+      ]);
+      if (!orExpression) { setMyGiftCards([]); setLoadingHistory(false); return; }
 
       const { data, error } = await supabase
         .from("gift_cards")
@@ -595,6 +599,18 @@ export default function GiftCardPublic() {
               <RefreshCw className="h-3 w-3 sm:h-4 sm:w-4 mr-1" /> Actualiser
             </Button>
           </div>
+          <form
+            className="flex gap-2 mb-3"
+            onSubmit={(e) => { e.preventDefault(); fetchMyGiftCards(); }}
+          >
+            <Input
+              value={cardLookup}
+              onChange={(e) => setCardLookup(e.target.value)}
+              placeholder="Téléphone ou code de la carte (GC-…)"
+              className="text-sm"
+            />
+            <Button type="submit" size="sm" disabled={loadingHistory}>Rechercher</Button>
+          </form>
           {loadingHistory ? (
             <Loader2 className="h-6 w-6 sm:h-8 sm:w-8 animate-spin mx-auto" />
           ) : myGiftCards.length === 0 ? (
@@ -603,7 +619,7 @@ export default function GiftCardPublic() {
                 <Gift className="h-8 w-8 sm:h-12 sm:w-12 text-muted-foreground/30 mx-auto" />
                 <p className="text-xs sm:text-sm text-muted-foreground">Aucune carte trouvée</p>
                 <p className="text-[10px] sm:text-xs text-muted-foreground/80 mt-1">
-                  Saisissez le numéro utilisé pour la commande puis « Actualiser ».
+                  Saisissez votre téléphone ou le code de la carte, puis « Rechercher ».
                 </p>
               </CardContent>
             </Card>

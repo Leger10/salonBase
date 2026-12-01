@@ -4,6 +4,13 @@ import { useLocation, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { analyzeQuery, orEq } from '@/lib/publicSearch';
+
+// « Mes rendez-vous » : uniquement les rendez-vous à venir et encore actifs.
+const ACTIVE_APPOINTMENT_STATUSES = ["pending", "confirmed", "in_progress"];
+// Date du jour au même format que appointment_date (yyyy-MM-dd, heure locale).
+const appointmentToday = () => format(new Date(), "yyyy-MM-dd");
+
 import { 
   CheckCircle2, CalendarDays, MapPin, User, ArrowRight, 
   Scissors, Building2, Calendar, ListChecks, X, 
@@ -92,6 +99,8 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
         `)
         .eq("tenant_id", tenantId)
         .eq("client_email", email)
+        .gte("appointment_date", appointmentToday())
+        .in("status", ACTIVE_APPOINTMENT_STATUSES)
         .order("appointment_date", { ascending: true });
 
       if (error) {
@@ -132,6 +141,18 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
     setLoading(true);
     setHasSearched(true);
     try {
+      const crit = analyzeQuery(name);
+      const criteria = orEq([
+        ["client_name", crit.name],
+        ["client_email", crit.isEmail ? crit.value : null],
+        ...crit.phones.map((p) => ["client_phone", p]),
+      ]);
+      if (!criteria) {
+        toast.error("Saisissez votre nom, votre téléphone ou votre e-mail");
+        setAppointments([]);
+        applyFilters([]);
+        return;
+      }
       const { data, error } = await supabase
         .from("appointments")
         .select(`
@@ -150,7 +171,9 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
           )
         `)
         .eq("tenant_id", tenantId)
-        .ilike("client_name", `%${name}%`)
+        .or(criteria)
+        .gte("appointment_date", appointmentToday())
+        .in("status", ACTIVE_APPOINTMENT_STATUSES)
         .order("appointment_date", { ascending: true });
 
       if (error) {
@@ -313,12 +336,12 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
                   className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                 >
                   <option value="email">Par email</option>
-                  <option value="name">Par nom</option>
+                  <option value="name">Nom ou téléphone</option>
                 </select>
                 <div className="relative flex-1">
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
-                    placeholder={searchMode === "email" ? "Entrez votre email" : "Entrez votre nom"}
+                    placeholder={searchMode === "email" ? "Entrez votre email" : "Votre nom ou votre téléphone"}
                     value={searchMode === "email" ? clientEmail : clientName}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -380,9 +403,6 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
               </Button>
               <Button variant={statusFilter === "confirmed" ? "default" : "outline"} size="sm" className="text-xs border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" onClick={() => setStatusFilter("confirmed")}>
                 ✅ Confirmés ({appointments.filter(a => a.status === "confirmed").length})
-              </Button>
-              <Button variant={statusFilter === "completed" ? "default" : "outline"} size="sm" className="text-xs border-green-500/30 text-green-700 dark:text-green-300 hover:bg-green-50 dark:hover:bg-green-950/30" onClick={() => setStatusFilter("completed")}>
-                🎉 Terminés ({appointments.filter(a => a.status === "completed").length})
               </Button>
             </div>
           )}
@@ -675,7 +695,7 @@ export default function BookingSuccessPage() {
                     <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
                       <MapPin className="w-4 h-4" /> Vos informations
                     </h3>
-                    <p className="font-medium text-foreground">{clientEmail || 'Email non fourni'}</p>
+                    {clientEmail && <p className="font-medium text-foreground">{clientEmail}</p>}
                     {clientPhone && <p className="text-foreground">{clientPhone}</p>}
                   </div>
                 </div>
@@ -684,8 +704,14 @@ export default function BookingSuccessPage() {
               <Separator className="my-8" />
 
               <div className="text-center space-y-2">
-                <p className="font-medium text-emerald-600">Un email de confirmation vous a été envoyé.</p>
-                <p className="text-sm text-muted-foreground">Vous y trouverez les détails pour modifier ou annuler votre réservation si besoin.</p>
+                {clientEmail ? (
+                  <>
+                    <p className="font-medium text-emerald-600">Un email de confirmation vous a été envoyé.</p>
+                    <p className="text-sm text-muted-foreground">Vous y trouverez les détails pour modifier ou annuler votre réservation si besoin.</p>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Retrouvez votre réservation à tout moment dans « Mes rendez-vous ».</p>
+                )}
                 <p className="text-xs text-muted-foreground mt-2">
                   ⏳ Votre rendez-vous est en attente de confirmation par le salon.
                 </p>
