@@ -25,6 +25,13 @@ import {
 
 const timeZone = () => process.env.PUSH_TIMEZONE || 'Africa/Porto-Novo';
 
+/** Lien vers l'application du salon (où se trouve « Mes tickets »). */
+async function tenantAppUrl(tenantId) {
+  if (!tenantId) return '/';
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } });
+  return tenant?.slug ? `/showcase/${tenant.slug}` : '/';
+}
+
 /** Nom du salon (avec repli sur le slug puis un libelle neutre). */
 async function tenantName(tenantId) {
   if (!tenantId) return 'votre salon';
@@ -344,7 +351,7 @@ export async function evaluateTicketQueue(tenantId, date) {
     entityId: nextWaiting.id,
     title: msg.title,
     body: msg.body,
-    url: '/mon-ticket',
+    url: await tenantAppUrl(tenantId),
     data: { type: 'ticket', ticketId: nextWaiting.id },
   });
   return nextWaiting.id;

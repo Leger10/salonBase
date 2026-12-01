@@ -16,6 +16,8 @@ import ProductsList from "@/components/ProductsList.jsx";
 import { Button } from "@/components/ui/button.jsx";
 import { Badge } from "@/components/ui/badge.jsx";
 import { Skeleton } from "@/components/ui/skeleton.jsx";
+import { Input } from "@/components/ui/input.jsx";
+import { Search as SearchIcon, X as ClearIcon } from "lucide-react";
 import {
   Scissors,
   Calendar,
@@ -49,6 +51,8 @@ export default function HomePage() {
   const { activeTenant, isShowcase } = useActiveTenant();
   const platformConfig = usePlatformConfig();
   const [tenants, setTenants] = useState([]);
+  // Recherche de salon (accueil) : nom, ville, adresse, description.
+  const [salonSearch, setSalonSearch] = useState("");
   const [tenantsLoading, setTenantsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [userTenant, setUserTenant] = useState(null);
@@ -523,7 +527,16 @@ export default function HomePage() {
     return getDashboardPath(userRole);
   };
 
-  const displayTenants = isShowcase ? [activeTenant] : (isAdmin || isEmployee ? tenants : tenants);
+  const normalize = (v) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const salonWords = normalize(salonSearch).split(/\s+/).filter(Boolean);
+  const allTenants = isShowcase ? [activeTenant] : tenants;
+  const displayTenants = salonWords.length
+    ? allTenants.filter((t) => {
+        const haystack = normalize([t?.name, t?.city, t?.address, t?.description, t?.slug].join(" "));
+        return salonWords.every((w) => haystack.includes(w));
+      })
+    : allTenants;
+  const showSalonSearch = !isShowcase && !isAdmin && !isEmployee && tenants.length > 1;
 
   // ✅ Rendu du Hero
   const renderHero = () => {
@@ -1020,6 +1033,28 @@ export default function HomePage() {
                   {error && (
                     <p className="text-red-500 text-sm mt-2">⚠️ {error}</p>
                   )}
+                  {showSalonSearch && (
+                    <div id="recherche-salon" className="relative max-w-xl mx-auto mt-6">
+                      <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
+                      <Input
+                        value={salonSearch}
+                        onChange={(e) => setSalonSearch(e.target.value)}
+                        placeholder="Rechercher un salon : nom, ville, quartier…"
+                        aria-label="Rechercher un salon"
+                        className="h-12 pl-12 pr-10 rounded-full text-base"
+                      />
+                      {salonSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setSalonSearch("")}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
+                          aria-label="Effacer la recherche"
+                        >
+                          <ClearIcon className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {tenantsLoading ? (
@@ -1038,6 +1073,8 @@ export default function HomePage() {
                     <p className="text-muted-foreground">
                       {isAdmin || isEmployee 
                         ? "Vous n'êtes pas encore associé à un salon"
+                        : salonWords.length
+                        ? `Aucun salon ne correspond à « ${salonSearch} »`
                         : "Aucun salon partenaire disponible pour le moment"
                       }
                     </p>
@@ -1129,12 +1166,17 @@ export default function HomePage() {
                       })}
                     </div>
 
-                    {homeSettings?.partners_show_button !== false && !isAdmin && !isEmployee && displayTenants.length > 0 && (
+                    {homeSettings?.partners_show_button !== false && !isAdmin && !isEmployee && salonWords.length > 0 && (
                       <div className="text-center mt-10">
-                        <Button variant="outline" asChild className="gap-2 px-8 py-6 text-base hover:scale-105 transition-transform">
-                          <Link to="/services">
-                            {homeSettings?.partners_button_text || 'Voir tous les salons'} <ChevronRight className="h-5 w-5" />
-                          </Link>
+                        <Button
+                          variant="outline"
+                          className="gap-2 px-8 py-6 text-base hover:scale-105 transition-transform"
+                          onClick={() => {
+                            setSalonSearch("");
+                            document.getElementById("recherche-salon")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                          }}
+                        >
+                          {homeSettings?.partners_button_text || 'Voir tous les salons'} <ChevronRight className="h-5 w-5" />
                         </Button>
                       </div>
                     )}

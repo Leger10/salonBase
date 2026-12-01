@@ -80,6 +80,7 @@ import CoverCube from "@/components/CoverCube.jsx";
 import TicketQueue from "@/components/client/TicketQueue";
 import { motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
+import { analyzeQuery, orEq } from "@/lib/publicSearch";
 import { fr } from "date-fns/locale";
 import { SiTiktok } from "react-icons/si";
 import { TicketStatusTrackerWithNotifications } from "@/components/TicketStatusNotification";
@@ -826,6 +827,9 @@ const TakeTicketModal = ({
         service_price: service.price || 0,
       };
 
+      // « Mes tickets » retrouvera directement ce ticket sur cet appareil.
+      localStorage.setItem("guest_ticket_name", clientName);
+
       if (guestPhone) ticketData.client_phone = guestPhone;
       if (guestSector) ticketData.client_sector = guestSector;
 
@@ -1056,6 +1060,14 @@ const TakeTicketModal = ({
 };
 
 // ========== COMPOSANT : MES TICKETS ==========
+// « Mes tickets » : uniquement les tickets DU JOUR encore actifs (en attente,
+// appelés, en cours) au nom du client. Un ticket terminé, annulé ou archivé
+// disparaît de cette vue (il reste dans l'historique côté salon). Aucun ticket
+// d'autres clients n'est jamais listé.
+const ACTIVE_TICKET_STATUSES = ["waiting", "called", "in_progress"];
+// Même calcul de date que lors de la prise de ticket (TakeTicketModal).
+const ticketDay = () => new Date().toISOString().split("T")[0];
+
 const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
   const { currentUser, isAuthenticated } = useAuth();
   const [tickets, setTickets] = useState([]);
@@ -1064,140 +1076,111 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
   const [clientName, setClientName] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [searchError, setSearchError] = useState(false);
-  const [allTickets, setAllTickets] = useState([]);
+  // File d'attente du jour (tickets « en attente » de tous les clients), pour
+  // calculer la position — jamais affichée nominativement.
+  const [waitingQueue, setWaitingQueue] = useState([]);
   const [queuePosition, setQueuePosition] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [initialLoadDone, setInitialLoadDone] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
 
+  // Tickets « en attente » devant le premier ticket en attente du client.
   const getTicketsAhead = () => {
-    if (!tickets.length || !allTickets.length) return 0;
-
-    const userTicketNumbers = tickets.map((t) => t.ticket_number);
-    const maxUserTicket = Math.max(...userTicketNumbers);
-
-    const ahead = allTickets.filter(
-      (t) =>
-        t.ticket_number < maxUserTicket &&
-        (t.status === "waiting" || t.status === "called"),
-    );
-
-    return ahead.length;
+    const mine = tickets.filter((t) => t.status === "waiting");
+    if (!mine.length) return 0;
+    const myNumber = Math.min(...mine.map((t) => t.ticket_number));
+    return waitingQueue.filter((t) => t.ticket_number < myNumber).length;
   };
+  const isCalled = tickets.some((t) => t.status === "called");
 
   useEffect(() => {
     if (isOpen && tenantId) {
       setTickets([]);
       setFilteredTickets([]);
       setLoading(true);
-      setInitialLoadDone(false);
 
-      if (isAuthenticated && currentUser?.profile?.full_name) {
-        const userName = currentUser.profile.full_name;
-        setClientName(userName);
-        setSearchTerm(userName);
-        localStorage.setItem("guest_ticket_name", userName);
-        fetchMyTickets(userName);
+      const name =
+        isAuthenticated && currentUser?.profile?.full_name
+          ? currentUser.profile.full_name
+          : localStorage.getItem("guest_ticket_name");
+      if (name) {
+        setClientName(name);
+        setSearchTerm(name);
+        fetchMyTickets(name);
       } else {
-        const storedName = localStorage.getItem("guest_ticket_name");
-        if (storedName) {
-          setClientName(storedName);
-          setSearchTerm(storedName);
-          fetchMyTickets(storedName);
-        } else {
-          fetchAllTicketsForDebug();
-          setLoading(false);
-        }
+        setLoading(false);
       }
     }
   }, [isOpen, tenantId, isAuthenticated, currentUser]);
 
-  const fetchAllTicketsForDebug = async () => {
-    try {
-      const { data, error } = await supabase
-        .from("tickets")
-        .select("*")
-        .eq("tenant_id", tenantId)
-        .order("created_at", { ascending: false });
+  // Rafraîchissement automatique tant que la fenêtre est ouverte (suivi du tour).
+  useEffect(() => {
+    if (!isOpen || !clientName) return undefined;
+    const timer = setInterval(() => fetchMyTickets(clientName, { silent: true }), 30000);
+    return () => clearInterval(timer);
+  }, [isOpen, clientName]);
 
-      if (error) {
-        console.error("❌ Erreur récupération tous les tickets:", error);
-      } else {
-        setAllTickets(data || []);
-        const filtered = (data || []).filter((t) => t.status !== "archived");
-        setFilteredTickets(filtered);
-        setTickets(filtered);
-        setInitialLoadDone(true);
-      }
-    } catch (error) {
-      console.error("❌ Erreur:", error);
+  const fetchMyTickets = async (name, { silent = false } = {}) => {
+    const nameFilter = (name || clientName || "").trim();
+    if (!nameFilter) {
+      setSearchError(true);
+      setLoading(false);
+      return;
     }
-  };
-
-  const fetchMyTickets = async (name) => {
-    setLoading(true);
+    if (!silent) setLoading(true);
     setSearchError(false);
     setHasSearched(true);
     try {
-      let nameFilter = name || clientName;
-
-      if (!nameFilter) {
-        setLoading(false);
+      const today = ticketDay();
+      // Recherche multicritère : nom exact, téléphone (tous formats) ou
+      // numéro de ticket du jour. Correspondances exactes uniquement.
+      const crit = analyzeQuery(nameFilter);
+      const criteria = orEq([
+        ["client_name", crit.name],
+        ...crit.phones.map((p) => ["client_phone", p]),
+        ["ticket_number", crit.ticketNumber],
+      ]);
+      if (!criteria) {
+        setTickets([]);
+        setFilteredTickets([]);
         setSearchError(true);
-        setInitialLoadDone(true);
         return;
       }
-
       const { data, error } = await supabase
         .from("tickets")
         .select("*")
         .eq("tenant_id", tenantId)
-        .ilike("client_name", `%${nameFilter}%`)
-        .order("created_at", { ascending: false });
+        .eq("date", today)
+        .in("status", ACTIVE_TICKET_STATUSES)
+        .or(criteria)
+        .order("ticket_number", { ascending: true });
+      if (error) throw error;
 
-      if (error) {
-        console.error("❌ Erreur requête:", error);
-        throw error;
-      }
+      const mine = data || [];
+      setTickets(mine);
+      setFilteredTickets(mine);
+      if (!silent) setStatusFilter("all");
+      setSearchError(mine.length === 0);
 
-      const visibleTickets = (data || []).filter(
-        (t) => t.status !== "archived",
-      );
-      setTickets(visibleTickets);
-      setFilteredTickets(visibleTickets);
-      setStatusFilter("all");
-      setInitialLoadDone(true);
+      const { data: queue } = await supabase
+        .from("tickets")
+        .select("id, ticket_number")
+        .eq("tenant_id", tenantId)
+        .eq("date", today)
+        .eq("status", "waiting")
+        .order("ticket_number", { ascending: true });
+      setWaitingQueue(queue || []);
 
-      if (data && data.length > 0) {
-        const { data: waitingTickets } = await supabase
-          .from("tickets")
-          .select("*")
-          .eq("tenant_id", tenantId)
-          .in("status", ["waiting", "called", "in_progress"])
-          .order("ticket_number", { ascending: true });
-
-        const userTicket = data.find(
-          (t) => t.status === "waiting" || t.status === "called",
-        );
-        if (userTicket && waitingTickets) {
-          const position =
-            waitingTickets.findIndex((t) => t.id === userTicket.id) + 1;
-          setQueuePosition(position > 0 ? position : null);
-        } else {
-          setQueuePosition(null);
-        }
-      }
-
-      if (data?.length === 0) {
-        setSearchError(true);
-        await fetchAllTicketsForDebug();
+      const myWaiting = mine.filter((t) => t.status === "waiting");
+      if (myWaiting.length && queue) {
+        const myNumber = Math.min(...myWaiting.map((t) => t.ticket_number));
+        setQueuePosition(queue.filter((t) => t.ticket_number < myNumber).length + 1);
+      } else {
+        setQueuePosition(null);
       }
     } catch (error) {
       console.error("Error fetching tickets:", error);
-      toast.error("Erreur lors du chargement de vos tickets");
+      if (!silent) toast.error("Erreur lors du chargement de vos tickets");
       setSearchError(true);
-      setInitialLoadDone(true);
     } finally {
       setLoading(false);
     }
@@ -1216,15 +1199,12 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
     setClientName("");
     setTickets([]);
     setFilteredTickets([]);
+    setWaitingQueue([]);
     setSearchError(false);
     setHasSearched(false);
     setQueuePosition(null);
     setStatusFilter("all");
-    setInitialLoadDone(false);
-    setShowArchived(false);
     localStorage.removeItem("guest_ticket_name");
-    fetchAllTicketsForDebug();
-    toast.info("Filtres réinitialisés");
   };
 
   const handleStatusFilter = (status) => {
@@ -1233,28 +1213,12 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
   };
 
   const applyFilters = (status = statusFilter) => {
-    let filtered = [...tickets];
-
-    if (status !== "all") {
-      if (status === "completed") {
-        filtered = filtered.filter(
-          (t) => t.status === "completed" || t.status === "archived",
-        );
-      } else {
-        filtered = filtered.filter((t) => t.status === status);
-      }
-    }
-
-    if (!showArchived && status !== "archived" && status !== "completed") {
-      filtered = filtered.filter((t) => t.status !== "archived");
-    }
-
-    setFilteredTickets(filtered);
+    setFilteredTickets(status === "all" ? [...tickets] : tickets.filter((t) => t.status === status));
   };
 
   useEffect(() => {
     applyFilters();
-  }, [tickets, statusFilter, showArchived]);
+  }, [tickets, statusFilter]);
 
   const handleClose = () => {
     onClose();
@@ -1352,7 +1316,7 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
           <DialogDescription className="text-sm text-gray-400 flex items-center gap-2 mt-1">
             {isAuthenticated
               ? `👤 ${currentUser?.profile?.full_name}`
-              : "Entrez votre nom pour voir vos tickets"}
+              : "Retrouvez votre ticket par nom, téléphone ou numéro"}
           </DialogDescription>
         </DialogHeader>
 
@@ -1363,7 +1327,7 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
                 <div className="relative flex-1">
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                   <Input
-                    placeholder="Entrez votre nom pour voir vos tickets"
+                    placeholder="Votre nom, téléphone ou n° de ticket"
                     value={searchTerm}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -1476,26 +1440,13 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
                   💆 En cours ({getStatusCount("in_progress")})
                 </Button>
               )}
-              {getStatusCount("completed") > 0 && (
-                <Button
-                  variant={statusFilter === "completed" ? "default" : "outline"}
-                  size="sm"
-                  className="text-xs border-emerald-500/30 text-emerald-300 hover:bg-emerald-950/30"
-                  onClick={() => handleStatusFilter("completed")}
-                >
-                  ✅ Terminés ({getStatusCount("completed")})
-                </Button>
-              )}
-              {getStatusCount("archived") > 0 && (
-                <Button
-                  variant={showArchived ? "default" : "outline"}
-                  size="sm"
-                  className="text-xs"
-                  onClick={() => setShowArchived(!showArchived)}
-                >
-                  📦 Archivés ({getStatusCount("archived")})
-                </Button>
-              )}
+            </div>
+          )}
+
+          {isCalled && (
+            <div className="p-4 rounded-xl border border-blue-500/40 bg-blue-950/40 text-center">
+              <p className="text-2xl font-bold text-blue-300">🔔 C'est votre tour !</p>
+              <p className="text-sm text-gray-300 mt-1">Votre numéro est appelé : présentez-vous à l'accueil du salon.</p>
             </div>
           )}
 
@@ -1520,8 +1471,8 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
                   className="bg-primary h-1.5 rounded-full transition-all duration-500"
                   style={{
                     width:
-                      allTickets.length > 0
-                        ? `${((allTickets.length - getTicketsAhead()) / allTickets.length) * 100}%`
+                      waitingQueue.length > 0
+                        ? `${((waitingQueue.length - getTicketsAhead()) / waitingQueue.length) * 100}%`
                         : "0%",
                   }}
                 />
@@ -1549,21 +1500,10 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
               <p className="text-sm text-gray-400 mt-1">
                 {isAuthenticated
                   ? "Vous n'avez pas encore pris de ticket"
-                  : "Prenez un ticket ou vérifiez le nom saisi"}
+                  : hasSearched
+                    ? "Aucun ticket en cours aujourd'hui. Vérifiez le nom, le téléphone ou le numéro saisi."
+                    : "Entrez votre nom, votre téléphone ou votre numéro de ticket"}
               </p>
-              {!isAuthenticated && (
-                <Button
-                  variant="outline"
-                  className="mt-4 border-gray-700 text-gray-300 hover:bg-gray-800"
-                  onClick={() => {
-                    setSearchTerm("");
-                    localStorage.removeItem("guest_ticket_name");
-                    fetchAllTicketsForDebug();
-                  }}
-                >
-                  Voir tous les tickets
-                </Button>
-              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -1732,7 +1672,6 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
                 tickets.length > 0 &&
                 ` (sur ${tickets.length})`}
               {statusFilter !== "all" && ` - Filtré: ${statusFilter}`}
-              {showArchived && " - Archivés affichés"}
             </span>
             <div className="flex gap-2">
               {tickets.length > 0 && (
@@ -1763,6 +1702,13 @@ const MyTicketsModal = ({ isOpen, onClose, tenantId }) => {
 };
 
 // ========== COMPOSANT : MES RENDEZ-VOUS ==========
+// « Mes rendez-vous » : uniquement les rendez-vous à venir et encore actifs
+// (en attente, confirmés, en cours). Terminés, annulés ou passés disparaissent
+// de la vue client (ils restent dans l'historique du salon).
+const ACTIVE_APPOINTMENT_STATUSES = ["pending", "confirmed", "in_progress"];
+// Date du jour au même format que appointment_date (yyyy-MM-dd, heure locale).
+const appointmentToday = () => format(new Date(), "yyyy-MM-dd");
+
 const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
   const { currentUser, isAuthenticated } = useAuth();
   const [appointments, setAppointments] = useState([]);
@@ -1825,7 +1771,10 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
         )
         .eq("tenant_id", tenantId)
         .eq("client_email", email)
-        .order("appointment_date", { ascending: true });
+        .gte("appointment_date", appointmentToday())
+        .in("status", ACTIVE_APPOINTMENT_STATUSES)
+        .order("appointment_date", { ascending: true })
+        .order("start_time", { ascending: true });
 
       if (error) throw error;
 
@@ -1834,7 +1783,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
       localStorage.setItem("guest_appointment_email", email);
 
       if (data?.length === 0) {
-        toast.info("Aucun rendez-vous trouvé pour cet email");
+        toast.info("Aucun rendez-vous à venir pour cet email");
       }
     } catch (error) {
       console.error("Error fetching appointments:", error);
@@ -1850,6 +1799,18 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
     setLoading(true);
     setHasSearched(true);
     try {
+      const crit = analyzeQuery(name);
+      const criteria = orEq([
+        ["client_name", crit.name],
+        ["client_email", crit.isEmail ? crit.value : null],
+        ...crit.phones.map((p) => ["client_phone", p]),
+      ]);
+      if (!criteria) {
+        toast.error("Saisissez votre nom, votre téléphone ou votre e-mail");
+        setAppointments([]);
+        applyFilters([]);
+        return;
+      }
       const { data, error } = await supabase
         .from("appointments")
         .select(
@@ -1870,8 +1831,11 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
         `,
         )
         .eq("tenant_id", tenantId)
-        .ilike("client_name", `%${name}%`)
-        .order("appointment_date", { ascending: true });
+        .or(criteria)
+        .gte("appointment_date", appointmentToday())
+        .in("status", ACTIVE_APPOINTMENT_STATUSES)
+        .order("appointment_date", { ascending: true })
+        .order("start_time", { ascending: true });
 
       if (error) throw error;
 
@@ -1880,7 +1844,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
       localStorage.setItem("guest_appointment_name", name);
 
       if (data?.length === 0) {
-        toast.info("Aucun rendez-vous trouvé pour ce nom");
+        toast.info("Aucun rendez-vous à venir pour cette recherche");
       }
     } catch (error) {
       console.error("Error fetching appointments:", error);
@@ -2021,7 +1985,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
                   onChange={(e) => setSearchMode(e.target.value)}
                   className="rounded-xl border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-primary"
                 >
-                  <option value="name">Par nom</option>
+                  <option value="name">Nom ou téléphone</option>
                   <option value="email">Par email</option>
                 </select>
                 <div className="relative flex-1">
@@ -2030,7 +1994,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
                     placeholder={
                       searchMode === "email"
                         ? "Entrez votre email"
-                        : "Entrez votre nom"
+                        : "Votre nom ou votre téléphone"
                     }
                     value={searchMode === "email" ? clientEmail : clientName}
                     onChange={(e) => {
@@ -2134,15 +2098,6 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
               >
                 ✅ Confirmés (
                 {appointments.filter((a) => a.status === "confirmed").length})
-              </Button>
-              <Button
-                variant={statusFilter === "completed" ? "default" : "outline"}
-                size="sm"
-                className="text-xs border-green-500/30 text-green-300 hover:bg-green-950/30"
-                onClick={() => setStatusFilter("completed")}
-              >
-                🎉 Terminés (
-                {appointments.filter((a) => a.status === "completed").length})
               </Button>
             </div>
           )}

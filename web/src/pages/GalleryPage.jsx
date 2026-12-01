@@ -51,6 +51,7 @@ import {
   CheckCircle as CheckCircleIcon,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { orEq, phoneVariants } from "@/lib/publicSearch";
 import { resolveClientId } from "@/lib/clientActivity";
 import { useAuth } from "@/contexts/AuthContext";
 import { useActiveTenant } from "@/contexts/ActiveTenantContext";
@@ -395,7 +396,8 @@ const OrderReceipt = ({ order, onClose, tenantInfo }) => {
                 {order.payment_method === "cash" ? "Espèces" : 
                  order.payment_method === "card" ? "Carte" : 
                  order.payment_method === "mobile" ? "Mobile Money" : 
-                 order.payment_method || "N/A"}
+                 order.payment_method === "pending" || !order.payment_method ? "À régler en caisse" :
+                 order.payment_method}
               </span>
             </div>
             {order.discount_code && (
@@ -866,6 +868,9 @@ const handleApplyPromo = async () => {
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [showOrderHistory, setShowOrderHistory] = useState(false);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  // « Mes commandes » : recherche par téléphone (tous formats).
+  const [orderLookupOpen, setOrderLookupOpen] = useState(false);
+  const [orderLookup, setOrderLookup] = useState("");
 
   // États pour la recherche alternative
   const [alternativeProducts, setAlternativeProducts] = useState([]);
@@ -1418,7 +1423,7 @@ const fetchClientOrders = async (phone, tenantId) => {
           )
         )
       `)
-      .eq("customer_phone", phone)
+      .or(orEq(phoneVariants(phone).map((p) => ["customer_phone", p])) || 'customer_phone.eq."—"')
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false });
 
@@ -1467,19 +1472,22 @@ const fetchOrderByReceipt = async (receiptNumber, tenantId, phone) => {
 };
   // ✅ Fonction pour afficher l'historique des commandes
   const handleViewOrderHistory = async () => {
-    if (!customerPhone.trim()) {
+    const phone = (orderLookup || customerPhone).trim();
+    if (phoneVariants(phone).length === 0) {
       toast.error("Veuillez entrer votre numéro de téléphone");
       return;
     }
 
-    if (!selectedTenant) {
+    const tenant = isShowcaseMode ? activeTenant : selectedTenant;
+    if (!tenant) {
       toast.error("Veuillez sélectionner un salon");
       return;
     }
 
     setLoadingOrders(true);
     try {
-      const orders = await fetchClientOrders(customerPhone.trim(), selectedTenant.id);
+      const orders = await fetchClientOrders(phone, tenant.id);
+      setOrderLookupOpen(false);
       setOrderHistory(orders);
       setShowOrderHistory(true);
       
@@ -2343,7 +2351,38 @@ const incrementPromoUsage = async (promoId, currentCount) => {
   // ============================================
   function renderFloatingCart() {
     return (
-      <div className="fixed bottom-6 right-6 z-50">
+      <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3">
+        <Button
+          size="sm"
+          variant="outline"
+          className="rounded-full shadow-lg gap-2 bg-background"
+          onClick={() => setOrderLookupOpen(true)}
+        >
+          <History className="h-4 w-4" />
+          Mes commandes
+        </Button>
+        <Dialog open={orderLookupOpen} onOpenChange={setOrderLookupOpen}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Mes commandes</DialogTitle>
+              <DialogDescription>Saisissez le téléphone utilisé lors de la commande.</DialogDescription>
+            </DialogHeader>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => { e.preventDefault(); handleViewOrderHistory(); }}
+            >
+              <Input
+                value={orderLookup}
+                onChange={(e) => setOrderLookup(e.target.value)}
+                placeholder="Ex : 70 00 00 05"
+                inputMode="tel"
+              />
+              <Button type="submit" disabled={loadingOrders}>
+                {loadingOrders ? <Loader2 className="h-4 w-4 animate-spin" /> : "Voir"}
+              </Button>
+            </form>
+          </DialogContent>
+        </Dialog>
         <Button
           size="lg"
           className="rounded-full shadow-lg gap-2 bg-primary hover:bg-primary/90 text-white"

@@ -602,8 +602,10 @@ export default function BookingPage() {
                   : "border-border/50"
               }`}
               onClick={() => {
+                // La prestation est connue ici : on passe directement à
+                // l'étape « Date et heure » (handleNext lirait l'ancien état).
                 setSelectedService(service);
-                handleNext();
+                setStep(3);
               }}
             >
               <CardContent className="p-5">
