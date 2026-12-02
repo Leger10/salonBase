@@ -798,13 +798,13 @@ async function run() {
   await repairPasswordHashes(report);
   await provisionAccounts(report);
 
-  // Catalogue partage des packs d'abonnement : cree une seule fois si la table
-  // est vide (base de production importee sans plans).
+  // Offre officielle des packs d'abonnement : installée une seule fois
+  // (anciens packs désactivés, jamais supprimés).
   try {
     const plans = await seedSubscriptionPlans();
     report.seededPlans = plans.seeded;
     if (plans.seeded > 0) {
-      console.log(`[db] ${plans.seeded} packs d'abonnement crees`);
+      console.log(`[db] offre officielle installée : ${plans.seeded} packs créés, ${plans.deactivated} anciens packs désactivés`);
     }
   } catch (error) {
     console.error('[db] impossible de creer les packs d\'abonnement :', error.message);

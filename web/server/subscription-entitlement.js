@@ -1,9 +1,9 @@
 import { prisma } from './prisma.js';
 import { HttpError } from './middleware/auth.js';
 
-const DEFAULT_MAX_MONTHLY_PRICE = 30000;
-const BRANCHES_PER_TIER = 2;
-const PRICE_PER_TIER = 10000;
+import { PACKS, branchLimitForMonthlyPrice, branchLimitForPlan, monthlyEquivalentPrice } from './subscription-packs.js';
+
+const DEFAULT_MAX_MONTHLY_PRICE = Math.max(...PACKS.map((pack) => pack.monthly));
 
 function dateAtEndOfDay(value) {
   if (!value) return null;
@@ -26,8 +26,10 @@ function planDurationInMonths(plan) {
   );
 }
 
+// Succursales autorisées (en plus du salon principal) selon le prix mensuel :
+// Essentiel (5 000 F) → 0, Duo (10 000 F) → 1, Réseau (25 000 F) → illimité.
 export function branchCountForMonthlyPrice(monthlyPrice) {
-  return Math.floor(Math.max(0, monthlyPrice) / PRICE_PER_TIER) * BRANCHES_PER_TIER;
+  return branchLimitForMonthlyPrice(monthlyPrice);
 }
 
 function ignoreMissingSubscriptionTable(error) {
@@ -142,7 +144,7 @@ export async function getSubscriptionEntitlement(tenantId) {
 
   const maxMonthlyPrice = plans.length
     ? Math.max(...plans.map((plan) =>
-        Number(plan.price) / planDurationInMonths(plan)
+        monthlyEquivalentPrice(plan.price, planDurationInMonths(plan))
       ))
     : DEFAULT_MAX_MONTHLY_PRICE;
   const maxBranches = branchCountForMonthlyPrice(maxMonthlyPrice);
@@ -154,13 +156,16 @@ export async function getSubscriptionEntitlement(tenantId) {
       }).catch(ignoreMissingSubscriptionTable)
     : null;
   const monthlyPrice = matchingPlan
-    ? Number(matchingPlan.price) / planDurationInMonths(matchingPlan)
+    ? monthlyEquivalentPrice(matchingPlan.price, planDurationInMonths(matchingPlan))
     : activeSubscription
-      ? Number(activeSubscription.amount) / durationInMonths(activeSubscription.duration)
+      ? monthlyEquivalentPrice(activeSubscription.amount, durationInMonths(activeSubscription.duration))
       : 0;
+  const planBranchLimit = matchingPlan
+    ? branchLimitForPlan({ ...matchingPlan, durationMonths: planDurationInMonths(matchingPlan) })
+    : branchCountForMonthlyPrice(monthlyPrice);
   const branchLimit = legacyActive
     ? maxBranches
-    : Math.min(maxBranches, branchCountForMonthlyPrice(monthlyPrice));
+    : Math.min(maxBranches, planBranchLimit);
   const selectedSubscription = isActive && activeSubscription ? activeSubscription : latestSubscription;
   const currentSubscription = selectedSubscription
     ? {

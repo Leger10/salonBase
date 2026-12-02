@@ -18,6 +18,7 @@ import {
   Coffee, Sun, Moon, Cloud, Smile, ThumbsUp
 } from "lucide-react";
 import { toast } from "sonner";
+import { OFFICIAL_PLANS, branchLimitForPlan, branchLimitLabel, packForPlanName } from "../../server/subscription-packs.js";
 
 // Métadonnées purement visuelles dérivées du nom / de la durée. La base ne
 // stocke que les colonnes métier (prix, durée, quotas, actif) : les packs créés
@@ -49,9 +50,14 @@ const PLAN_TIER_META = {
   },
 };
 
-const DISCOUNT_BY_DURATION = { 3: 10, 6: 20, 12: 30 };
+// Annuel = 12 mois pour le prix de 10 : 2 mois offerts (≈ 17 %).
+const DISCOUNT_BY_DURATION = { 12: 17 };
 
 function planCategoryFromName(name) {
+  const pack = packForPlanName(name);
+  if (pack?.key === 'reseau') return 'enterprise';
+  if (pack?.key === 'duo') return 'growth';
+  if (pack?.key === 'essentiel') return 'starter';
   const value = String(name ?? '').toLowerCase();
   if (value.includes('plus')) return 'enterprise';
   if (value.includes('grand')) return 'premium';
@@ -96,7 +102,7 @@ function normalizePlan(raw) {
     badge:
       raw.badge ||
       (duration === 12
-        ? '🏆 Meilleure offre'
+        ? '🎁 2 mois offerts'
         : duration === 6
           ? '📅 6 mois'
           : duration === 3
@@ -129,393 +135,15 @@ export default function AdminSubscription() {
   });
   const [showSpecialOffer, setShowSpecialOffer] = useState(true);
 
-  // Plans optimisés pour le marché burkinabé
-  const defaultPlans = [
-    {
-      id: 'petit_salon',
-      name: 'Petit Salon',
-      description: '💈 Parfait pour les salons individuels',
-      price: 2500,
-      duration_months: 1,
-      max_employees: 1,
-      max_services: 5,
-      max_products: 5,
-      features: [
-        'Gestion des rendez-vous',
-        'Carnet de clients',
-        'Planning simple',
-        'Notifications SMS',
-        'Support de base'
-      ],
-      is_active: true,
-      popularity: 70,
-      badge: '⭐ Nouveau',
-      icon: '💈',
-      category: 'starter'
-    },
-    {
-      id: 'petit_salon_3mois',
-      name: 'Petit Salon - 3 mois',
-      description: '💈 Offre trimestrielle - Économisez 10%',
-      price: 6750,
-      duration_months: 3,
-      max_employees: 1,
-      max_services: 5,
-      max_products: 5,
-      features: [
-        'Gestion des rendez-vous',
-        'Carnet de clients',
-        'Planning simple',
-        'Notifications SMS',
-        'Support de base'
-      ],
-      is_active: true,
-      popularity: 65,
-      badge: '📅 3 mois',
-      icon: '💈',
-      category: 'starter',
-      discount: 10
-    },
-    {
-      id: 'petit_salon_6mois',
-      name: 'Petit Salon - 6 mois',
-      description: '💈 Offre semestrielle - Économisez 20%',
-      price: 12000,
-      duration_months: 6,
-      max_employees: 1,
-      max_services: 5,
-      max_products: 5,
-      features: [
-        'Gestion des rendez-vous',
-        'Carnet de clients',
-        'Planning simple',
-        'Notifications SMS',
-        'Support de base'
-      ],
-      is_active: true,
-      popularity: 75,
-      badge: '📅 6 mois',
-      icon: '💈',
-      category: 'starter',
-      discount: 20
-    },
-    {
-      id: 'petit_salon_12mois',
-      name: 'Petit Salon - 1 an',
-      description: '💈 Offre annuelle - Économisez 30% !',
-      price: 21000,
-      duration_months: 12,
-      max_employees: 1,
-      max_services: 5,
-      max_products: 5,
-      features: [
-        'Gestion des rendez-vous',
-        'Carnet de clients',
-        'Planning simple',
-        'Notifications SMS',
-        'Support de base'
-      ],
-      is_active: true,
-      popularity: 90,
-      badge: '🏆 Meilleure offre',
-      icon: '💈',
-      category: 'starter',
-      discount: 30
-    },
-    {
-      id: 'salon_moyen',
-      name: 'Salon Moyen',
-      description: '✂️ Pour les salons avec 2-5 employés',
-      price: 7500,
-      duration_months: 1,
-      max_employees: 5,
-      max_services: 15,
-      max_products: 20,
-      features: [
-        'Tout Petit Salon +',
-        'Gestion d\'équipe',
-        'Planning avancé',
-        'Gestion des stocks',
-        'Rapports mensuels',
-        'Support prioritaire'
-      ],
-      is_active: true,
-      popularity: 85,
-      badge: '🔥 Populaire',
-      icon: '✂️',
-      category: 'growth'
-    },
-    {
-      id: 'salon_moyen_3mois',
-      name: 'Salon Moyen - 3 mois',
-      description: '✂️ Offre trimestrielle - Économisez 10%',
-      price: 20250,
-      duration_months: 3,
-      max_employees: 5,
-      max_services: 15,
-      max_products: 20,
-      features: [
-        'Tout Petit Salon +',
-        'Gestion d\'équipe',
-        'Planning avancé',
-        'Gestion des stocks',
-        'Rapports mensuels',
-        'Support prioritaire'
-      ],
-      is_active: true,
-      popularity: 80,
-      badge: '📅 3 mois',
-      icon: '✂️',
-      category: 'growth',
-      discount: 10
-    },
-    {
-      id: 'salon_moyen_6mois',
-      name: 'Salon Moyen - 6 mois',
-      description: '✂️ Offre semestrielle - Économisez 20%',
-      price: 36000,
-      duration_months: 6,
-      max_employees: 5,
-      max_services: 15,
-      max_products: 20,
-      features: [
-        'Tout Petit Salon +',
-        'Gestion d\'équipe',
-        'Planning avancé',
-        'Gestion des stocks',
-        'Rapports mensuels',
-        'Support prioritaire'
-      ],
-      is_active: true,
-      popularity: 88,
-      badge: '📅 6 mois',
-      icon: '✂️',
-      category: 'growth',
-      discount: 20
-    },
-    {
-      id: 'salon_moyen_12mois',
-      name: 'Salon Moyen - 1 an',
-      description: '✂️ Offre annuelle - Économisez 30% !',
-      price: 63000,
-      duration_months: 12,
-      max_employees: 5,
-      max_services: 15,
-      max_products: 20,
-      features: [
-        'Tout Petit Salon +',
-        'Gestion d\'équipe',
-        'Planning avancé',
-        'Gestion des stocks',
-        'Rapports mensuels',
-        'Support prioritaire'
-      ],
-      is_active: true,
-      popularity: 95,
-      badge: '🏆 Offre exceptionnelle',
-      icon: '✂️',
-      category: 'growth',
-      discount: 30
-    },
-    {
-      id: 'grand_salon',
-      name: 'Grand Salon',
-      description: '💇‍♂️ Pour les grands salons et centres de beauté',
-      price: 15000,
-      duration_months: 1,
-      max_employees: 20,
-      max_services: 50,
-      max_products: 100,
-      features: [
-        'Tout Salon Moyen +',
-        'Gestion multi-sites',
-        'CRM avancé',
-        'Programme fidélité',
-        'Réservation en ligne 24/7',
-        'API personnalisée',
-        'Tableaux de bord avancés'
-      ],
-      is_active: true,
-      popularity: 92,
-      badge: '💎 Premium',
-      icon: '💇‍♂️',
-      category: 'premium'
-    },
-    {
-      id: 'grand_salon_3mois',
-      name: 'Grand Salon - 3 mois',
-      description: '💇‍♂️ Offre trimestrielle - Économisez 10%',
-      price: 40500,
-      duration_months: 3,
-      max_employees: 20,
-      max_services: 50,
-      max_products: 100,
-      features: [
-        'Tout Salon Moyen +',
-        'Gestion multi-sites',
-        'CRM avancé',
-        'Programme fidélité',
-        'Réservation en ligne 24/7',
-        'API personnalisée',
-        'Tableaux de bord avancés'
-      ],
-      is_active: true,
-      popularity: 87,
-      badge: '📅 3 mois',
-      icon: '💇‍♂️',
-      category: 'premium',
-      discount: 10
-    },
-    {
-      id: 'grand_salon_6mois',
-      name: 'Grand Salon - 6 mois',
-      description: '💇‍♂️ Offre semestrielle - Économisez 20%',
-      price: 72000,
-      duration_months: 6,
-      max_employees: 20,
-      max_services: 50,
-      max_products: 100,
-      features: [
-        'Tout Salon Moyen +',
-        'Gestion multi-sites',
-        'CRM avancé',
-        'Programme fidélité',
-        'Réservation en ligne 24/7',
-        'API personnalisée',
-        'Tableaux de bord avancés'
-      ],
-      is_active: true,
-      popularity: 90,
-      badge: '📅 6 mois',
-      icon: '💇‍♂️',
-      category: 'premium',
-      discount: 20
-    },
-    {
-      id: 'grand_salon_12mois',
-      name: 'Grand Salon - 1 an',
-      description: '💇‍♂️ Offre annuelle - Économisez 30% !',
-      price: 126000,
-      duration_months: 12,
-      max_employees: 20,
-      max_services: 50,
-      max_products: 100,
-      features: [
-        'Tout Salon Moyen +',
-        'Gestion multi-sites',
-        'CRM avancé',
-        'Programme fidélité',
-        'Réservation en ligne 24/7',
-        'API personnalisée',
-        'Tableaux de bord avancés'
-      ],
-      is_active: true,
-      popularity: 96,
-      badge: '🏆 Offre exceptionnelle',
-      icon: '💇‍♂️',
-      category: 'premium',
-      discount: 30
-    },
-    {
-      id: 'salon_plus',
-      name: 'Salon Plus',
-      description: '👑 Pour les grands groupes et enseignes',
-      price: 30000,
-      duration_months: 1,
-      max_employees: 50,
-      max_services: 100,
-      max_products: 200,
-      features: [
-        'Tout Grand Salon +',
-        'Gestion multi-enseignes',
-        'Analyses prédictives',
-        'Support dédié 24/7',
-        'Formation incluse',
-        'Migration gratuite',
-        'Compte manager dédié'
-      ],
-      is_active: true,
-      popularity: 88,
-      badge: '👑 Elite',
-      icon: '👑',
-      category: 'enterprise'
-    },
-    {
-      id: 'salon_plus_3mois',
-      name: 'Salon Plus - 3 mois',
-      description: '👑 Offre trimestrielle - Économisez 10%',
-      price: 81000,
-      duration_months: 3,
-      max_employees: 50,
-      max_services: 100,
-      max_products: 200,
-      features: [
-        'Tout Grand Salon +',
-        'Gestion multi-enseignes',
-        'Analyses prédictives',
-        'Support dédié 24/7',
-        'Formation incluse',
-        'Migration gratuite',
-        'Compte manager dédié'
-      ],
-      is_active: true,
-      popularity: 82,
-      badge: '📅 3 mois',
-      icon: '👑',
-      category: 'enterprise',
-      discount: 10
-    },
-    {
-      id: 'salon_plus_6mois',
-      name: 'Salon Plus - 6 mois',
-      description: '👑 Offre semestrielle - Économisez 20%',
-      price: 144000,
-      duration_months: 6,
-      max_employees: 50,
-      max_services: 100,
-      max_products: 200,
-      features: [
-        'Tout Grand Salon +',
-        'Gestion multi-enseignes',
-        'Analyses prédictives',
-        'Support dédié 24/7',
-        'Formation incluse',
-        'Migration gratuite',
-        'Compte manager dédié'
-      ],
-      is_active: true,
-      popularity: 86,
-      badge: '📅 6 mois',
-      icon: '👑',
-      category: 'enterprise',
-      discount: 20
-    },
-    {
-      id: 'salon_plus_12mois',
-      name: 'Salon Plus - 1 an',
-      description: '👑 Offre annuelle - Économisez 30% !',
-      price: 252000,
-      duration_months: 12,
-      max_employees: 50,
-      max_services: 100,
-      max_products: 200,
-      features: [
-        'Tout Grand Salon +',
-        'Gestion multi-enseignes',
-        'Analyses prédictives',
-        'Support dédié 24/7',
-        'Formation incluse',
-        'Migration gratuite',
-        'Compte manager dédié'
-      ],
-      is_active: true,
-      popularity: 94,
-      badge: '🏆 Offre exceptionnelle',
-      icon: '👑',
-      category: 'enterprise',
-      discount: 30
-    }
-  ];
+  // Offre officielle (si le catalogue est vide) : voir server/subscription-packs.js.
+  const defaultPlans = OFFICIAL_PLANS.map((plan) => ({
+    ...plan,
+    duration_months: plan.durationMonths,
+    max_employees: plan.maxEmployees,
+    max_services: plan.maxServices,
+    max_products: plan.maxProducts,
+    is_active: true,
+  }));
 
   useEffect(() => {
     if (currentUser?.profile?.tenant_id) {
@@ -661,6 +289,10 @@ export default function AdminSubscription() {
       if (durationMonths === planMonths) {
         finalPrice = Number(plan.price) || 0;
         discount = Number(plan.discount) || 0;
+      } else if (durationMonths === 12 && planMonths === 1) {
+        // Annuel depuis un pack mensuel : 12 mois pour le prix de 10.
+        finalPrice = baseMonthlyPrice * 10;
+        discount = DISCOUNT_BY_DURATION[12];
       } else {
         discount = Math.max(Number(plan.discount) || 0, standardDiscount);
         finalPrice = baseMonthlyPrice * durationMonths * (1 - discount / 100);
@@ -725,13 +357,8 @@ export default function AdminSubscription() {
     const namedDuration = String(plan.name || "").match(/\b(\d+)\s*(?:mois|months?)\b/i);
     return Math.max(1, Number(namedDuration?.[1] || plan.duration_months) || 1);
   };
-  const maxMonthlyPlanPrice = plans.length
-    ? Math.max(...plans.map((plan) => Number(plan.price) / getPlanDurationMonths(plan)))
-    : 30000;
-  const getPlanBranchLimit = (plan) => Math.min(
-    Math.floor(maxMonthlyPlanPrice / 10000) * 2,
-    Math.floor((Number(plan.price) / getPlanDurationMonths(plan)) / 10000) * 2
-  );
+  const getPlanBranchLimit = (plan) =>
+    branchLimitForPlan({ name: plan.name, price: plan.price, durationMonths: getPlanDurationMonths(plan) });
 
   // Filtrer les plans selon la durée
   const filteredPlans = durationFilter === 'all' 
@@ -800,12 +427,12 @@ export default function AdminSubscription() {
               </div>
               <div>
                 <h3 className="text-2xl font-bold flex items-center gap-2">
-                  🇧🇫 Offre Spéciale Burkina Faso
-                  <Badge className="bg-white text-red-600">-30%</Badge>
+                  🎁 Abonnement annuel
+                  <Badge className="bg-white text-red-600">2 mois offerts</Badge>
                 </h3>
                 <p className="text-white/90">
-                  Économisez 30% sur tous les plans annuels • 
-                  <span className="font-bold ml-1">Soutenez l'économie locale !</span>
+                  Payez 10 mois, profitez de 12 : Essentiel 50 000 F, Duo 100 000 F, Réseau 250 000 F par an
+                  <span className="font-bold ml-1">• 1, 2 ou 3 établissements et plus</span>
                 </p>
               </div>
             </div>
@@ -912,8 +539,10 @@ export default function AdminSubscription() {
                   <div className="mt-4 rounded-lg border bg-muted/40 p-3 text-sm">
                     <div className="font-medium">Succursales autorisées</div>
                     <div className="text-muted-foreground">
-                      {branchEntitlement.branchesCount} / {branchEntitlement.branchLimit}
-                      {" "}succursale(s) utilisée(s) — jusqu'à {branchEntitlement.maxBranches} selon le dernier abonnement.
+                      {branchEntitlement.branchesCount} succursale(s) utilisée(s) —{" "}
+                      {branchEntitlement.branchLimit >= 999
+                        ? "succursales illimitées (pack Réseau)"
+                        : `${branchEntitlement.branchLimit} autorisée(s) par votre pack`}.
                     </div>
                   </div>
                 )}
@@ -983,36 +612,20 @@ export default function AdminSubscription() {
           >
             Tous
           </Button>
-          <Button 
-            variant={durationFilter === '1' ? 'default' : 'outline'} 
-            size="sm" 
+          <Button
+            variant={durationFilter === '1' ? 'default' : 'outline'}
+            size="sm"
             onClick={() => setDurationFilter('1')}
           >
-            1 mois
+            Mensuel
           </Button>
-          <Button 
-            variant={durationFilter === '3' ? 'default' : 'outline'} 
-            size="sm" 
-            onClick={() => setDurationFilter('3')}
-            className="gap-1"
-          >
-            3 mois <span className="text-xs text-green-500">-10%</span>
-          </Button>
-          <Button 
-            variant={durationFilter === '6' ? 'default' : 'outline'} 
-            size="sm" 
-            onClick={() => setDurationFilter('6')}
-            className="gap-1"
-          >
-            6 mois <span className="text-xs text-green-500">-20%</span>
-          </Button>
-          <Button 
-            variant={durationFilter === '12' ? 'default' : 'outline'} 
-            size="sm" 
+          <Button
+            variant={durationFilter === '12' ? 'default' : 'outline'}
+            size="sm"
             onClick={() => setDurationFilter('12')}
-            className="gap-1 bg-gradient-to-r from-green-600 to-yellow-500 text-white hover:from-green-700 hover:to-yellow-600"
+            className="gap-1"
           >
-            🇧🇫 12 mois <span className="text-xs text-yellow-200">-30%</span>
+            Annuel <span className="text-xs text-green-500">2 mois offerts</span>
           </Button>
         </div>
 
@@ -1132,9 +745,9 @@ export default function AdminSubscription() {
                               </span>
                               <div className="flex items-center gap-2">
                                 <span className="text-lg font-bold text-green-700">
-                                  {Math.round(plan.price * 12 * 0.7).toLocaleString()} FCFA
+                                  {Math.round(plan.price * 10).toLocaleString()} FCFA
                                 </span>
-                                <Badge className="bg-green-500 text-white text-xs">-30%</Badge>
+                                <Badge className="bg-green-500 text-white text-xs">2 mois offerts</Badge>
                               </div>
                             </div>
                             <Button 
@@ -1169,7 +782,7 @@ export default function AdminSubscription() {
                       <div className="flex items-center gap-2">
                         <Building2 className="h-4 w-4 text-primary" />
                         <span>
-                          {getPlanBranchLimit(plan)} succursale{getPlanBranchLimit(plan) === 1 ? "" : "s"} supplémentaire{getPlanBranchLimit(plan) === 1 ? "" : "s"}
+                          {getPlanBranchLimit(plan) === 0 ? "1 établissement (sans succursale)" : `Salon principal + ${branchLimitLabel(getPlanBranchLimit(plan))}`}
                         </span>
                       </div>
                     </div>

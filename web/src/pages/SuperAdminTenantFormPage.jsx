@@ -2,7 +2,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
-import DashboardLayout from '@/layouts/DashboardLayout.jsx';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 
 export default function SuperAdminTenantFormPage() {
@@ -42,7 +41,7 @@ export default function SuperAdminTenantFormPage() {
   };
 
   return (
-    <DashboardLayout>
+    <>
       <div className="p-6">
         <button
           onClick={() => navigate('/super-admin/tenants')}
@@ -115,6 +114,6 @@ export default function SuperAdminTenantFormPage() {
           </form>
         </div>
       </div>
-    </DashboardLayout>
+    </>
   );
 }
