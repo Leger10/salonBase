@@ -152,7 +152,8 @@ export default function SuperAdminSubscriptionPlans() {
         .order('price', { ascending: true });
 
       if (error) throw error;
-      setPlans(data || []);
+      // Packs actifs (l'offre en vigueur) d'abord, anciens packs désactivés ensuite.
+      setPlans([...(data || [])].sort((a, b) => Number(!!b.is_active) - Number(!!a.is_active)));
     } catch (error) {
       console.error('Error fetching plans:', error);
       toast.error('Erreur lors du chargement des plans');

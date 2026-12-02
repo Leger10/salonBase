@@ -44,6 +44,9 @@ export default function SubscriptionGuard({ children }) {
   const [processing, setProcessing] = useState(false);
   const [checkingSubscription, setCheckingSubscription] = useState(false);
   const [shownExpiryWarning, setShownExpiryWarning] = useState(null);
+  // "expired" : abonnement inactif, fenêtre bloquante.
+  // "expiring" : fin dans 7 jours ou moins, fenêtre fermable (une fois par jour).
+  const [modalMode, setModalMode] = useState("expired");
 
   // ✅ Exclure certaines routes du guard
   const excludedRoutes = ['/admin/subscription/success', '/admin/subscription'];
@@ -141,8 +144,18 @@ export default function SubscriptionGuard({ children }) {
         }
       }
 
-      // ✅ Ne pas afficher le modal sur les routes exclues
+      // Fenêtre des packs : bloquante si expiré ; rappel quotidien fermable
+      // dans les 7 derniers jours pour inviter à renouveler ou changer d'offre.
+      const today = new Date().toISOString().slice(0, 10);
+      const reminderKey = `subscription-renewal-modal:${entitlement.rootTenantId}:${entitlement.endDate}:${today}`;
+      let reminderShown = false;
+      try { reminderShown = localStorage.getItem(reminderKey) === "1"; } catch { /* stockage indisponible */ }
       if (!isActive && !isExcludedRoute) {
+        setModalMode("expired");
+        setShowModal(true);
+      } else if (isActive && daysRemaining > 0 && daysRemaining <= 7 && !isExcludedRoute && !reminderShown) {
+        try { localStorage.setItem(reminderKey, "1"); } catch { /* stockage indisponible */ }
+        setModalMode("expiring");
         setShowModal(true);
       } else {
         setShowModal(false);
@@ -186,9 +199,11 @@ export default function SubscriptionGuard({ children }) {
         return;
       }
 
-      const startDate = new Date();
-      const endDate = new Date();
-      endDate.setMonth(endDate.getMonth() + plan.duration_months);
+      const renewing = modalMode === "expiring" && subscriptionStatus?.endDate;
+      const startDate = renewing ? new Date(subscriptionStatus.endDate) : new Date();
+      if (renewing) startDate.setDate(startDate.getDate() + 1);
+      const endDate = new Date(startDate);
+      endDate.setMonth(endDate.getMonth() + (Number(plan.duration_months) || 1));
 
       const { data, error } = await supabase
         .from('subscriptions')
@@ -213,7 +228,8 @@ export default function SubscriptionGuard({ children }) {
 
       if (error) throw error;
 
-      const { error: tenantUpdateError } = await supabase
+      // Renouvellement anticipé : le salon reste actif jusqu'à la validation.
+      const { error: tenantUpdateError } = renewing ? { error: null } : await supabase
         .from('tenants')
         .update({
           subscription_status: 'pending',
@@ -251,36 +267,62 @@ export default function SubscriptionGuard({ children }) {
         <div className="relative w-full max-w-4xl max-h-[90vh] overflow-y-auto">
           <div className="bg-background rounded-2xl shadow-2xl overflow-hidden border border-red-200">
             {/* Header */}
-            <div className="bg-gradient-to-r from-red-500 to-red-600 p-6 text-white">
+            <div className={`bg-gradient-to-r ${modalMode === "expiring" ? "from-amber-500 to-orange-500" : "from-red-500 to-red-600"} p-6 text-white`}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-white/20 rounded-full animate-pulse">
                     <AlertTriangle className="h-8 w-8" />
                   </div>
                   <div>
-                    <h2 className="text-2xl font-bold">Abonnement requis</h2>
+                    <h2 className="text-2xl font-bold">
+                      {modalMode === "expiring"
+                        ? `Votre abonnement expire dans ${subscriptionStatus?.daysRemaining} jour${subscriptionStatus?.daysRemaining > 1 ? "s" : ""}`
+                        : "Abonnement requis"}
+                    </h2>
                     <p className="text-white/90 text-sm">
-                      {tenant?.name || "Votre salon"} n'a pas d'abonnement actif
+                      {modalMode === "expiring"
+                        ? "Renouvelez votre pack ou choisissez une nouvelle offre"
+                        : `${tenant?.name || "Votre salon"} n'a pas d'abonnement actif`}
                     </p>
                   </div>
                 </div>
-                <Badge className="bg-red-700 text-white border-none">
-                  <Clock className="h-3 w-3 mr-1" />
-                  Expiré
-                </Badge>
+                {modalMode === "expiring" ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-white hover:bg-white/20"
+                    onClick={() => setShowModal(false)}
+                    aria-label="Fermer"
+                  >
+                    <X className="h-5 w-5" />
+                  </Button>
+                ) : (
+                  <Badge className="bg-red-700 text-white border-none">
+                    <Clock className="h-3 w-3 mr-1" />
+                    Expiré
+                  </Badge>
+                )}
               </div>
             </div>
 
             <CardContent className="p-6 space-y-6">
               {/* Message d'alerte */}
-              <div className="p-4 bg-red-50 rounded-xl border border-red-200">
-                <p className="text-red-800 text-sm flex items-start gap-2">
+              <div className={`p-4 rounded-xl border ${modalMode === "expiring" ? "bg-amber-50 border-amber-200" : "bg-red-50 border-red-200"}`}>
+                <p className={`text-sm flex items-start gap-2 ${modalMode === "expiring" ? "text-amber-900" : "text-red-800"}`}>
                   <span className="mt-0.5">⚠️</span>
-                  <span>
-                    Pour accéder à l'administration de votre salon et continuer à gérer
-                    vos rendez-vous, clients et employés, vous devez{" "}
-                    <strong>souscrire à un abonnement</strong>.
-                  </span>
+                  {modalMode === "expiring" ? (
+                    <span>
+                      Votre abonnement se termine le{" "}
+                      <strong>{subscriptionStatus?.endDate ? new Date(subscriptionStatus.endDate).toLocaleDateString("fr-FR") : "—"}</strong>.
+                      Renouvelez dès maintenant : le nouveau pack démarre à la fin de l'actuel, sans perdre aucun jour.
+                    </span>
+                  ) : (
+                    <span>
+                      Pour accéder à l'administration de votre salon et continuer à gérer
+                      vos rendez-vous, clients et employés, vous devez{" "}
+                      <strong>souscrire à un abonnement</strong>.
+                    </span>
+                  )}
                 </p>
               </div>
 
@@ -347,10 +389,10 @@ export default function SubscriptionGuard({ children }) {
 
                           <div className="mb-3">
                             <span className="text-2xl font-bold">
-                              {plan.price.toLocaleString()} FCFA
+                              {Number(plan.price).toLocaleString("fr-FR")} F
                             </span>
                             <span className="text-sm text-muted-foreground">
-                              / {plan.duration_months} mois
+                              {Number(plan.duration_months) === 12 ? " / an · 2 mois offerts" : ` / ${plan.duration_months} mois`}
                             </span>
                           </div>
 
@@ -448,12 +490,13 @@ export default function SubscriptionGuard({ children }) {
               {/* Support */}
               <div className="text-center text-sm text-muted-foreground pt-4 border-t">
                 <p>
-                  Une question ? Contactez le support :
-                  <a
-                    href="mailto:support@beautyflow.com"
-                    className="text-primary hover:underline ml-1"
-                  >
-                    support@beautyflow.com
+                  Une question ? WhatsApp{" "}
+                  <a href="https://wa.me/22654329299" target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                    00226 54 32 92 99
+                  </a>{" "}
+                  · Appel{" "}
+                  <a href="tel:+22673790978" className="text-primary hover:underline">
+                    00226 73 79 09 78
                   </a>
                 </p>
               </div>
@@ -481,6 +524,16 @@ export default function SubscriptionGuard({ children }) {
   // ✅ Si l'abonnement est actif ou si on est sur une route exclue, afficher le contenu
   if (!showModal || isExcludedRoute) {
     return children;
+  }
+
+  // Rappel de renouvellement : contenu accessible, fenêtre fermable par-dessus.
+  if (modalMode === "expiring") {
+    return (
+      <>
+        {children}
+        {renderModal()}
+      </>
+    );
   }
 
   // ✅ Afficher le modal de blocage

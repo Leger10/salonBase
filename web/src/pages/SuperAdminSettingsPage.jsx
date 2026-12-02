@@ -1,5 +1,6 @@
 // /src/pages/SuperAdminSettingsPage.jsx
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext.jsx";
 import { usePlatformConfig } from "@/contexts/PlatformConfigContext.jsx";
@@ -189,6 +190,27 @@ export default function SuperAdminSettingsPage() {
   });
 
   // Paramètres d'abonnement
+  const navigate = useNavigate();
+  // Packs réellement proposés aux admins (table subscription_plans, actifs).
+  const [activePlans, setActivePlans] = useState([]);
+  const [plansLoading, setPlansLoading] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    supabase
+      .from("subscription_plans")
+      .select("id, name, price, duration_months, max_employees, max_services, max_products, description")
+      .eq("is_active", true)
+      .order("duration_months", { ascending: true })
+      .order("price", { ascending: true })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) console.error("Packs d'abonnement :", error);
+        setActivePlans(data || []);
+        setPlansLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
   const [subscriptionSettings, setSubscriptionSettings] = useState({
     starter_price: 29000,
     pro_price: 99000,
@@ -2176,83 +2198,53 @@ export default function SuperAdminSettingsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="space-y-2 p-4 border rounded-lg">
-                    <Label className="font-semibold">Plan Starter</Label>
-                    <Input
-                      type="number"
-                      value={subscriptionSettings.starter_price ?? 0}
-                      onChange={(e) =>
-                        setSubscriptionSettings({
-                          ...subscriptionSettings,
-                          starter_price: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      className="text-lg font-bold"
-                    />
-                    <p className="text-sm text-muted-foreground">FCFA/mois</p>
-                    <div className="mt-2 space-y-1">
-                      <p className="text-xs text-muted-foreground">
-                        👥 {subscriptionSettings.max_clients_starter} clients
-                        max
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        👤 {subscriptionSettings.max_employees_starter} employés
-                        max
-                      </p>
-                    </div>
-                  </div>
-                  <div className="space-y-2 p-4 border-2 border-primary rounded-lg">
-                    <Label className="font-semibold text-primary">
-                      Plan Pro
-                    </Label>
-                    <Input
-                      type="number"
-                      value={subscriptionSettings.pro_price ?? 0}
-                      onChange={(e) =>
-                        setSubscriptionSettings({
-                          ...subscriptionSettings,
-                          pro_price: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      className="text-lg font-bold text-primary"
-                    />
-                    <p className="text-sm text-muted-foreground">FCFA/mois</p>
-                    <div className="mt-2 space-y-1">
-                      <p className="text-xs text-muted-foreground">
-                        👥 Clients illimités
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        👤 {subscriptionSettings.max_employees_pro} employés max
-                      </p>
-                    </div>
-                  </div>
-                  <div className="space-y-2 p-4 border-2 border-amber-400 rounded-lg bg-amber-50/30">
-                    <Label className="font-semibold text-amber-600">
-                      Plan Premium
-                    </Label>
-                    <Input
-                      type="number"
-                      value={subscriptionSettings.premium_price ?? 0}
-                      onChange={(e) =>
-                        setSubscriptionSettings({
-                          ...subscriptionSettings,
-                          premium_price: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      className="text-lg font-bold text-amber-600"
-                    />
-                    <p className="text-sm text-muted-foreground">FCFA/mois</p>
-                    <div className="mt-2 space-y-1">
-                      <p className="text-xs text-muted-foreground">
-                        👥 Clients illimités
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        👤 Employés illimités
-                      </p>
-                    </div>
-                  </div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-primary/5 border border-primary/20">
+                  <p className="text-sm text-muted-foreground">
+                    Ces packs sont ceux que les admins voient sur leur page Abonnement
+                    et dans la fenêtre de renouvellement. L'annuel = 12 mois pour le prix de 10 (2 mois offerts).
+                  </p>
+                  <Button
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => navigate("/super-admin/subscriptions/plans")}
+                  >
+                    Gérer les packs
+                  </Button>
                 </div>
+
+                {plansLoading ? (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 rounded-lg" />)}
+                  </div>
+                ) : activePlans.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucun pack actif.</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {activePlans.map((plan) => {
+                      const annual = Number(plan.duration_months) >= 12;
+                      return (
+                        <div
+                          key={plan.id}
+                          className={`space-y-1 p-4 border rounded-lg ${annual ? "border-amber-300 bg-amber-50/30" : ""}`}
+                        >
+                          <p className="font-semibold">{plan.name}</p>
+                          <p className="text-2xl font-bold text-primary">
+                            {Number(plan.price).toLocaleString("fr-FR")} F
+                            <span className="text-sm font-normal text-muted-foreground">
+                              {annual ? " / an · 2 mois offerts" : " / mois"}
+                            </span>
+                          </p>
+                          {plan.description && (
+                            <p className="text-xs text-muted-foreground">{plan.description}</p>
+                          )}
+                          <p className="text-xs text-muted-foreground">
+                            👤 {plan.max_employees} employés · ✂️ {plan.max_services} services · 📦 {plan.max_products} produits
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <Separator />
 
@@ -2274,23 +2266,10 @@ export default function SuperAdminSettingsPage() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Réduction annuelle (%)</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      max="90"
-                      value={
-                        subscriptionSettings.annual_discount_percentage ?? 20
-                      }
-                      onChange={(e) =>
-                        setSubscriptionSettings({
-                          ...subscriptionSettings,
-                          annual_discount_percentage:
-                            parseInt(e.target.value) || 20,
-                        })
-                      }
-                      className="w-32"
-                    />
+                    <Label>Réduction annuelle</Label>
+                    <p className="text-sm text-muted-foreground pt-2">
+                      2 mois offerts (12 mois au prix de 10)
+                    </p>
                   </div>
                 </div>
 

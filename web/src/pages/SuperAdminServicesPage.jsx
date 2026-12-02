@@ -1,5 +1,6 @@
 // /src/pages/SuperAdminServicesPage.jsx
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { validateFile } from "@/utils/uploadLimits.js";
 import { supabase } from '@/lib/supabase';
 import { useAuth } from "@/contexts/AuthContext.jsx";
 import {
@@ -77,6 +78,8 @@ import {
   MessageSquare,
   Save,
   X,
+  Upload,
+  ImagePlus,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -102,7 +105,10 @@ export default function SuperAdminServicesPage() {
     duration: "",
     price: "",
     is_active: true,
+    image_url: "",
   });
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const imageInputRef = useRef(null);
 
   useEffect(() => {
     fetchData();
@@ -197,8 +203,38 @@ export default function SuperAdminServicesPage() {
       duration: service.duration?.toString() || "",
       price: service.price?.toString() || "",
       is_active: service.is_active !== undefined ? service.is_active : true,
+      image_url: service.image_url || "",
     });
     setIsEditDialogOpen(true);
+  };
+
+  // ========== IMAGE DU SERVICE ==========
+  // Même stockage que l'admin du salon : tenants/<salon>/services/…
+  const handleServiceImage = async (file) => {
+    if (!file || !selectedService) return;
+    const check = validateFile(file, "image");
+    if (!check.ok) {
+      toast.error(check.message);
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const ext = file.name.split(".").pop();
+      const filePath = `tenants/${selectedService.tenant_id}/services/service_${Date.now()}.${ext}`;
+      const { error: uploadError } = await supabase.storage
+        .from("tenant-assets")
+        .upload(filePath, file, { cacheControl: "3600", upsert: true });
+      if (uploadError) throw uploadError;
+      const { data } = supabase.storage.from("tenant-assets").getPublicUrl(filePath);
+      setEditFormData((prev) => ({ ...prev, image_url: data?.publicUrl || "" }));
+      toast.success("Image ajoutée au service");
+    } catch (error) {
+      console.error("❌ Upload image service:", error);
+      toast.error(error?.message || "Échec du téléversement de l'image");
+    } finally {
+      setUploadingImage(false);
+      if (imageInputRef.current) imageInputRef.current.value = "";
+    }
   };
 
   // ========== SAUVEGARDER LES MODIFICATIONS ==========
@@ -219,6 +255,7 @@ export default function SuperAdminServicesPage() {
           duration: parseInt(editFormData.duration),
           price: parseFloat(editFormData.price),
           is_active: editFormData.is_active,
+          image_url: editFormData.image_url || null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", selectedService.id);
@@ -228,7 +265,7 @@ export default function SuperAdminServicesPage() {
       toast.success(`Service "${editFormData.name}" mis à jour avec succès`);
       setIsEditDialogOpen(false);
       setSelectedService(null);
-      setEditFormData({ name: "", description: "", duration: "", price: "", is_active: true });
+      setEditFormData({ name: "", description: "", duration: "", price: "", is_active: true, image_url: "" });
       fetchData();
     } catch (error) {
       console.error("❌ Failed to update service:", error);
@@ -635,7 +672,7 @@ export default function SuperAdminServicesPage() {
       {/* DIALOG D'ÉDITION */}
       {/* ============================================ */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Edit className="h-5 w-5 text-primary" />
@@ -666,6 +703,52 @@ export default function SuperAdminServicesPage() {
                 placeholder="Description du service..."
                 rows={3}
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Image du service</Label>
+              <div
+                className={`relative border-2 border-dashed rounded-lg p-3 text-center cursor-pointer hover:bg-muted/30 transition-colors ${editFormData.image_url ? "border-primary" : "border-muted-foreground/20"}`}
+                onClick={() => !uploadingImage && imageInputRef.current?.click()}
+              >
+                {uploadingImage ? (
+                  <div className="flex items-center justify-center py-6">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+                  </div>
+                ) : editFormData.image_url ? (
+                  <div className="relative">
+                    <img src={editFormData.image_url} alt="Image du service" className="h-36 w-full object-cover rounded-md" />
+                    <div className="absolute top-1 right-1 flex gap-1">
+                      <span className="p-1 bg-black/60 text-white rounded-full" title="Remplacer l'image">
+                        <Upload className="h-4 w-4" />
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditFormData({ ...editFormData, image_url: "" });
+                        }}
+                        className="p-1 bg-red-500 text-white rounded-full hover:bg-red-600"
+                        title="Retirer l'image"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-5">
+                    <ImagePlus className="h-9 w-9 mx-auto text-muted-foreground mb-2" />
+                    <p className="text-sm text-muted-foreground">Cliquez pour joindre une image (JPG, PNG, WebP)</p>
+                  </div>
+                )}
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleServiceImage(e.target.files?.[0])}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
