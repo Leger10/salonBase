@@ -11,6 +11,33 @@ import {
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { useAuth } from '@/contexts/AuthContext';
+import { useParams } from 'react-router-dom';
+
+/** Nombre maximum de tickets affichés en même temps sur l'écran. */
+const MAX_SCREEN_TICKETS = 3;
+
+/** Evite de relancer le diaporama quand une relecture ne change rien. */
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Image affichée en entier, sans recadrage, comme sur une télévision : les
+ * bandes vides sont remplies par la même image floutée.
+ */
+const FullImage = ({ src, alt }) => (
+  <>
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60"
+    />
+    <img
+      src={src}
+      alt={alt}
+      className="absolute inset-0 w-full h-full object-contain"
+    />
+  </>
+);
 
 // ============================================
 // ✅ CATÉGORIES AVEC LABELS FRANÇAIS
@@ -372,6 +399,10 @@ const VideoPlayer = ({ src, title, autoPlay = true, muted = false, onEnded, onPl
 const TicketAnnouncementOverlay = ({ ticket, employee, onComplete }) => {
   const [visible, setVisible] = useState(true);
   const [currentStep, setCurrentStep] = useState(0);
+  // L'écran se rafraîchit toutes les 4 s : on garde le dernier onComplete dans
+  // une ref pour que ces rafraîchissements ne relancent pas le minuteur.
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     // Animation en 3 étapes
@@ -379,7 +410,7 @@ const TicketAnnouncementOverlay = ({ ticket, employee, onComplete }) => {
     const timer2 = setTimeout(() => setCurrentStep(2), 1500);
     const timer3 = setTimeout(() => {
       setVisible(false);
-      if (onComplete) onComplete();
+      onCompleteRef.current?.();
     }, 4000);
 
     return () => {
@@ -387,7 +418,7 @@ const TicketAnnouncementOverlay = ({ ticket, employee, onComplete }) => {
       clearTimeout(timer2);
       clearTimeout(timer3);
     };
-  }, [onComplete]);
+  }, [ticket?.id]);
 
   if (!visible || !ticket) return null;
 
@@ -535,12 +566,18 @@ const TicketAnnouncementOverlay = ({ ticket, employee, onComplete }) => {
 // ============================================
 export default function PublicDisplayPage() {
   const { currentUser } = useAuth();
+  // /public-display/:tenantId → la télé du salon fonctionne sans être connectée
+  const { tenantId: routeTenantId } = useParams();
   const [products, setProducts] = useState([]);
   const [publications, setPublications] = useState([]);
   const [displayItems, setDisplayItems] = useState([]);
   const [currentSlide, setCurrentSlide] = useState(0);
-  const [calledTicket, setCalledTicket] = useState(null);
-  const [employeeInfo, setEmployeeInfo] = useState(null);
+  // Jusqu'à 3 tickets à l'écran (appelés ou en cours), du plus ancien au plus
+  // récent : le suivant monte quand l'un d'eux est terminé.
+  const [calledTickets, setCalledTickets] = useState([]);
+  const [employeesById, setEmployeesById] = useState({});
+  const announcedRef = useRef(new Set());
+  const firstTicketLoadRef = useRef(true);
   const [tenantInfo, setTenantInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tenantId, setTenantId] = useState(null);
@@ -553,7 +590,7 @@ export default function PublicDisplayPage() {
   // Récupérer les infos du tenant
   useEffect(() => {
     const fetchTenantInfo = async () => {
-      const id = currentUser?.profile?.tenant_id;
+      const id = routeTenantId || currentUser?.profile?.tenant_id;
       if (!id) {
         const params = new URLSearchParams(window.location.search);
         const tenantParam = params.get('tenant');
@@ -595,7 +632,7 @@ export default function PublicDisplayPage() {
     };
     
     fetchTenantInfo();
-  }, [currentUser]);
+  }, [currentUser, routeTenantId]);
 
   // Récupérer les produits actifs
   const fetchProducts = useCallback(async () => {
@@ -614,7 +651,7 @@ export default function PublicDisplayPage() {
         .order('name', { ascending: true });
 
       if (!error && data) {
-        setProducts(data);
+        setProducts((prev) => (sameJson(prev, data) ? prev : data));
       }
     } catch (error) {
       console.error('Error fetching products:', error);
@@ -647,7 +684,7 @@ export default function PublicDisplayPage() {
           }
           return false;
         });
-        setPublications(filtered);
+        setPublications((prev) => (sameJson(prev, filtered) ? prev : filtered));
       }
     } catch (error) {
       console.error('Error fetching publications:', error);
@@ -733,6 +770,7 @@ export default function PublicDisplayPage() {
       const { data, error } = await supabase
         .from('tickets')
         .select(`
+          id,
           ticket_number,
           status,
           assigned_employee_id,
@@ -741,41 +779,39 @@ export default function PublicDisplayPage() {
         `)
         .eq('tenant_id', id)
         .eq('date', today)
-        .eq('status', 'called')
-        .order('called_at', { ascending: false })
-        .limit(1);
+        .in('status', ['called', 'in_progress'])
+        .order('called_at', { ascending: true })
+        .limit(MAX_SCREEN_TICKETS);
 
-      if (!error && data && data.length > 0) {
-        const ticket = data[0];
-        setCalledTicket(ticket);
-        
-        // Récupérer l'employé assigné
-        if (ticket.assigned_employee_id) {
-          const { data: empData, error: empError } = await supabase
-            .from('employees')
-            .select('id, employee_number, profile:profile_id (full_name)')
-            .eq('id', ticket.assigned_employee_id)
-            .single();
-          
-          if (!empError && empData) {
-            setEmployeeInfo(empData);
-            
-            // ✅ Déclencher l'overlay d'annonce
-            setAnnouncementTicket(ticket);
-            setAnnouncementEmployee(empData);
-            setShowAnnouncement(true);
-          }
-        } else {
-          setEmployeeInfo(null);
-          // ✅ Déclencher l'overlay même sans employé
-          setAnnouncementTicket(ticket);
-          setAnnouncementEmployee(null);
-          setShowAnnouncement(true);
-        }
-      } else {
-        setCalledTicket(null);
-        setEmployeeInfo(null);
+      if (error) throw error;
+      const tickets = data || [];
+      setCalledTickets(tickets);
+
+      // Employés (place) des tickets affichés, en une seule requête
+      const empIds = [...new Set(tickets.map((t) => t.assigned_employee_id).filter(Boolean))];
+      let employees = {};
+      if (empIds.length > 0) {
+        const { data: empData } = await supabase
+          .from('employees')
+          .select('id, employee_number, profile:profile_id (full_name)')
+          .in('id', empIds);
+        employees = Object.fromEntries((empData || []).map((e) => [e.id, e]));
       }
+      setEmployeesById(employees);
+
+      // Annonce plein écran une seule fois par ticket, quand il arrive à
+      // l'écran avec le statut « appelé » (pas au premier chargement).
+      const fresh = tickets.filter(
+        (t) => t.status === 'called' && !announcedRef.current.has(t.id)
+      );
+      tickets.forEach((t) => announcedRef.current.add(t.id));
+      if (!firstTicketLoadRef.current && fresh.length > 0) {
+        const ticket = fresh[fresh.length - 1];
+        setAnnouncementTicket(ticket);
+        setAnnouncementEmployee(employees[ticket.assigned_employee_id] || null);
+        setShowAnnouncement(true);
+      }
+      firstTicketLoadRef.current = false;
     } catch (error) {
       console.error('Error fetching called ticket:', error);
     }
@@ -798,6 +834,22 @@ export default function PublicDisplayPage() {
       buildDisplayItems();
     }
   }, [products, publications, buildDisplayItems]);
+
+  // Rafraîchissement automatique : l'API n'envoie pas d'événements temps réel,
+  // l'écran relit donc les tickets toutes les 4 s, et les produits et
+  // publications chaque minute.
+  useEffect(() => {
+    if (!tenantId) return;
+    const ticketsTimer = setInterval(fetchCalledTicket, 4000);
+    const contentTimer = setInterval(() => {
+      fetchProducts();
+      fetchPublications();
+    }, 60000);
+    return () => {
+      clearInterval(ticketsTimer);
+      clearInterval(contentTimer);
+    };
+  }, [tenantId, fetchCalledTicket, fetchProducts, fetchPublications]);
 
   // Souscription aux changements en temps réel
   useEffect(() => {
@@ -918,33 +970,34 @@ export default function PublicDisplayPage() {
           transition={{ duration: 0.5 }}
           className="h-full flex flex-col"
         >
-          <div className="relative flex-1 min-h-[150px] sm:min-h-[250px] bg-gray-100 flex items-center justify-center">
+          <div className="relative flex-1 min-h-0 overflow-hidden bg-gray-900 flex items-center justify-center">
             {item.image_url ? (
-              <img
-                src={item.image_url}
-                alt={item.title}
-                className="w-full h-full object-contain"
-                loading="lazy"
-              />
+              <FullImage src={item.image_url} alt={item.title} />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-pink-100 to-purple-100 flex items-center justify-center">
                 <Package className="h-12 w-12 sm:h-24 sm:w-24 text-pink-300" />
               </div>
             )}
-            
-            <div className="absolute top-2 right-2 sm:top-4 sm:right-4 bg-pink-500 text-white px-2 py-1 sm:px-4 sm:py-2 rounded-full font-bold shadow-lg text-xs sm:text-base">
-              {item.price?.toLocaleString()} FCFA
-            </div>
           </div>
-          
+
           <div className="p-2 sm:p-4 bg-white">
-            <h2 className="text-sm sm:text-xl font-bold text-gray-800 line-clamp-1">
-              {item.title}
-            </h2>
-            <p className="text-[10px] sm:text-sm text-gray-500 mt-0.5 sm:mt-1 flex items-center gap-0.5 sm:gap-1">
-              <span>{getCategoryIcon(item.category)}</span>
-              {getCategoryLabel(item.category)}
-            </p>
+            {/* Nom à gauche, prix bien lisible à droite (jamais sur l'image) */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-xl font-bold text-gray-800 line-clamp-1">
+                  {item.title}
+                </h2>
+                <p className="text-[10px] sm:text-sm text-gray-500 mt-0.5 sm:mt-1 flex items-center gap-0.5 sm:gap-1">
+                  <span>{getCategoryIcon(item.category)}</span>
+                  {getCategoryLabel(item.category)}
+                </p>
+              </div>
+              {item.price != null && (
+                <p className="shrink-0 bg-pink-600 text-white rounded-xl px-3 py-1 sm:px-5 sm:py-2 font-extrabold text-lg sm:text-3xl leading-tight shadow-md whitespace-nowrap">
+                  {Number(item.price).toLocaleString('fr-FR')} <span className="text-xs sm:text-lg font-bold">FCFA</span>
+                </p>
+              )}
+            </div>
             {item.description && (
               <p className="text-gray-600 mt-1 sm:mt-2 text-[10px] sm:text-sm line-clamp-1 sm:line-clamp-2">
                 {item.description}
@@ -970,24 +1023,21 @@ export default function PublicDisplayPage() {
           transition={{ duration: 0.5 }}
           className="h-full flex flex-col"
         >
-          <div className="relative flex-1 min-h-[150px] sm:min-h-[250px] bg-gray-100 flex items-center justify-center">
+          <div className="relative flex-1 min-h-0 overflow-hidden bg-gray-900 flex items-center justify-center">
             {isVideo && item.video_src ? (
-              <VideoPlayer
-                src={item.video_src}
-                title={item.title}
-                autoPlay={true}
-                muted={false}
-                onEnded={handleVideoEnded}
-                onPlay={handleVideoPlay}
-                onPause={handleVideoPause}
-              />
+              <div className="absolute inset-0">
+                <VideoPlayer
+                  src={item.video_src}
+                  title={item.title}
+                  autoPlay={true}
+                  muted={false}
+                  onEnded={handleVideoEnded}
+                  onPlay={handleVideoPlay}
+                  onPause={handleVideoPause}
+                />
+              </div>
             ) : item.image_url ? (
-              <img
-                src={item.image_url}
-                alt={item.title}
-                className="w-full h-full object-contain"
-                loading="lazy"
-              />
+              <FullImage src={item.image_url} alt={item.title} />
             ) : (
               <div className={`w-full h-full bg-gradient-to-br ${typeColor} flex items-center justify-center`}>
                 <TypeIcon className="h-12 w-12 sm:h-24 sm:w-24 text-white/60" />
@@ -1060,12 +1110,12 @@ export default function PublicDisplayPage() {
   const currentItem = displayItems[currentSlide] || null;
 
   return (
-    <div className="min-h-screen bg-black flex items-center justify-center p-2 sm:p-4 relative">
-      {/* Cadre TV extérieur */}
-      <div className="relative w-full max-w-7xl">
+    <div className="h-[100dvh] overflow-hidden bg-black flex items-center justify-center p-1 sm:p-3 relative">
+      {/* Cadre TV extérieur : occupe tout l'écran, sans défilement */}
+      <div className="relative w-full h-full">
         <div className="absolute -inset-2 sm:-inset-4 bg-gradient-to-r from-emerald-500/20 via-purple-500/20 to-emerald-500/20 blur-2xl sm:blur-3xl rounded-2xl sm:rounded-3xl"></div>
-        
-        <div className="relative bg-gradient-to-br from-gray-900 to-gray-800 rounded-2xl sm:rounded-3xl p-2 sm:p-4 shadow-2xl shadow-black/50">
+
+        <div className="relative h-full flex flex-col bg-gradient-to-br from-gray-900 to-gray-800 rounded-2xl sm:rounded-3xl p-2 sm:p-3 shadow-2xl shadow-black/50">
           
           {/* LED d'alimentation */}
           <div className="absolute top-2 left-2 sm:top-3 sm:left-4 flex items-center gap-1 sm:gap-2 z-20">
@@ -1087,11 +1137,11 @@ export default function PublicDisplayPage() {
           </div>
 
           {/* Écran TV */}
-          <div className="relative rounded-xl sm:rounded-2xl overflow-hidden bg-gradient-to-br from-pink-50 via-white to-purple-50 min-h-[400px] sm:min-h-[600px]">
+          <div className="relative flex-1 min-h-0 flex flex-col rounded-xl sm:rounded-2xl overflow-hidden bg-gradient-to-br from-pink-50 via-white to-purple-50">
             <div className="absolute inset-0 bg-gradient-to-tr from-pink-500/5 via-transparent to-purple-500/5 pointer-events-none"></div>
             
             {/* En-tête avec le nom du salon */}
-            <header className="relative bg-white/80 backdrop-blur-md shadow-sm border-b border-pink-100 z-10">
+            <header className="relative shrink-0 bg-white/80 backdrop-blur-md shadow-sm border-b border-pink-100 z-10">
               <div className="container mx-auto px-2 sm:px-4 py-2 sm:py-3 flex items-center justify-between">
                 <div className="flex items-center gap-2 sm:gap-3">
                   {tenantInfo?.logo_url ? (
@@ -1129,13 +1179,14 @@ export default function PublicDisplayPage() {
             </header>
 
             {/* Contenu principal : 2 colonnes */}
-            <div className="container mx-auto px-1 sm:px-4 py-2 sm:py-4 h-[calc(100vh-200px)] sm:h-[calc(100vh-180px)] min-h-[300px] sm:min-h-[400px]">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-2 sm:gap-4 h-full">
-                
+            <div className="flex-1 min-h-0 w-full px-1 sm:px-4 py-2 sm:py-3">
+              <div className="grid grid-cols-1 grid-rows-[3fr_2fr] lg:grid-cols-[3fr_2fr] lg:grid-rows-1 gap-2 sm:gap-4 h-full">
+
                 {/* Colonne de gauche : Diaporama */}
-                <div className="relative bg-white rounded-xl sm:rounded-2xl shadow-2xl overflow-hidden border border-pink-100">
+                <div className="relative min-h-0 flex flex-col bg-white rounded-xl sm:rounded-2xl shadow-2xl overflow-hidden border border-pink-100">
                   {displayItems.length > 0 ? (
                     <>
+                     <div className="relative flex-1 min-h-0">
                       <AnimatePresence mode="wait">
                         {renderSlideContent(currentItem)}
                       </AnimatePresence>
@@ -1154,21 +1205,27 @@ export default function PublicDisplayPage() {
                           >
                             <ChevronRight className="h-4 w-4 sm:h-6 sm:w-6 text-gray-700" />
                           </button>
-
-                          <div className="absolute bottom-2 sm:bottom-4 left-1/2 -translate-x-1/2 flex gap-1 sm:gap-2 z-20">
-                            {displayItems.map((_, index) => (
-                              <button
-                                key={index}
-                                onClick={() => goToSlide(index)}
-                                className={`h-1.5 sm:h-2 rounded-full transition-all ${
-                                  index === currentSlide
-                                    ? 'w-4 sm:w-8 bg-pink-500'
-                                    : 'w-1.5 sm:w-2 bg-gray-300 hover:bg-gray-400'
-                                }`}
-                              />
-                            ))}
-                          </div>
                         </>
+                      )}
+                     </div>
+
+                      {/* Points du diaporama : sur leur propre ligne, sous le
+                          texte, pour ne jamais cacher l'image ni le prix. */}
+                      {displayItems.length > 1 && (
+                        <div className="shrink-0 flex justify-center gap-1 sm:gap-2 py-1.5 sm:py-2 bg-white border-t border-pink-50">
+                          {displayItems.map((_, index) => (
+                            <button
+                              key={index}
+                              onClick={() => goToSlide(index)}
+                              aria-label={`Diapositive ${index + 1}`}
+                              className={`h-1.5 sm:h-2 rounded-full transition-all ${
+                                index === currentSlide
+                                  ? 'w-4 sm:w-8 bg-pink-500'
+                                  : 'w-1.5 sm:w-2 bg-gray-300 hover:bg-gray-400'
+                              }`}
+                            />
+                          ))}
+                        </div>
                       )}
                     </>
                   ) : (
@@ -1181,7 +1238,7 @@ export default function PublicDisplayPage() {
                 </div>
 
                 {/* Colonne de droite : TICKET N° */}
-                <div className="relative bg-gradient-to-br from-gray-50 to-white rounded-xl sm:rounded-2xl shadow-2xl overflow-hidden border-2 border-purple-200">
+                <div className="relative min-h-0 flex flex-col bg-gradient-to-br from-gray-50 to-white rounded-xl sm:rounded-2xl shadow-2xl overflow-hidden border-2 border-purple-200">
                   <div className="absolute inset-0 overflow-hidden pointer-events-none">
                     <div className="absolute inset-0 bg-gradient-to-b from-transparent via-white/10 to-transparent" 
                          style={{
@@ -1191,13 +1248,13 @@ export default function PublicDisplayPage() {
                     </div>
                   </div>
                   
-                  <div className="relative bg-gradient-to-r from-purple-600 to-pink-600 px-3 sm:px-6 py-2 sm:py-4 text-white z-10">
+                  <div className="relative shrink-0 bg-gradient-to-r from-purple-600 to-pink-600 px-3 sm:px-6 py-2 sm:py-4 text-white z-10">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1 sm:gap-2">
                         <div className="p-1 sm:p-1.5 rounded-full bg-white/20">
                           <Ticket className="h-3 w-3 sm:h-5 sm:w-5" />
                         </div>
-                        <h2 className="font-bold text-xs sm:text-lg tracking-wider">EN COURS D'APPEL</h2>
+                        <h2 className="font-bold text-xs sm:text-lg tracking-wider">TICKETS APPELÉS</h2>
                       </div>
                       <div className="flex items-center gap-1 sm:gap-2 text-[8px] sm:text-sm bg-white/10 px-2 py-0.5 sm:px-3 sm:py-1 rounded-full">
                         <div className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-red-400 animate-pulse"></div>
@@ -1207,69 +1264,59 @@ export default function PublicDisplayPage() {
                     </div>
                   </div>
 
-                  <div className="flex-1 flex items-center justify-center p-2 sm:p-6 min-h-[150px] sm:min-h-[300px] relative z-10">
-                    {calledTicket ? (
-                      <motion.div
-                        initial={{ scale: 0.8, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                        className="w-full text-center"
-                      >
-                        <motion.p
-                          animate={{ scale: [1, 1.05, 1] }}
-                          transition={{ 
-                            duration: 1.5, 
-                            repeat: Infinity, 
-                            ease: "easeInOut" 
-                          }}
-                          className="text-2xl sm:text-4xl md:text-6xl lg:text-7xl font-extrabold text-emerald-600 tracking-tight"
-                          style={{ 
-                            textShadow: '0 0 40px rgba(16, 185, 129, 0.3), 0 4px 20px rgba(16, 185, 129, 0.2)',
-                            fontFamily: 'monospace'
-                          }}
-                        >
-                          TICKET N°
-                        </motion.p>
-                        <motion.p
-                          animate={{ scale: [1, 1.05, 1] }}
-                          transition={{ 
-                            duration: 1.5, 
-                            repeat: Infinity, 
-                            ease: "easeInOut",
-                            delay: 0.2
-                          }}
-                          className="text-4xl sm:text-6xl md:text-8xl lg:text-9xl font-extrabold text-emerald-600 tracking-tight mt-1 sm:mt-2"
-                          style={{ 
-                            textShadow: '0 0 40px rgba(16, 185, 129, 0.3), 0 4px 20px rgba(16, 185, 129, 0.2)',
-                            fontFamily: 'monospace'
-                          }}
-                        >
-                          {String(calledTicket.ticket_number).padStart(2, '0')}
-                        </motion.p>
-                        
-                        {/* Affichage de la place */}
-                        {employeeInfo && (
-                          <div className="mt-2 sm:mt-4 flex items-center justify-center gap-2">
-                            <div className="bg-emerald-100 text-emerald-700 px-3 py-1 sm:px-4 sm:py-2 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1 sm:gap-2">
-                              <MapPin className="h-3 w-3 sm:h-4 sm:w-4" />
-                              Place {employeeInfo.employee_number}
-                            </div>
-                          </div>
-                        )}
-                        
-                        <div className="mt-2 sm:mt-6 flex items-center justify-center gap-2 sm:gap-4 text-[8px] sm:text-xs text-gray-400 font-mono">
-                          <span className="flex items-center gap-0.5 sm:gap-1">
-                            <span className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-green-500 animate-pulse"></span>
-                            LIVE
-                          </span>
-                          <span>|</span>
-                          <span className="hidden sm:inline">HD</span>
-                          <span className="hidden sm:inline">|</span>
-                          <span>16:9</span>
-                        </div>
-                      </motion.div>
+                  <div className="relative z-10 flex-1 min-h-0 flex flex-col gap-2 sm:gap-3 p-2 sm:p-4">
+                    {calledTickets.length > 0 ? (
+                      <AnimatePresence initial={false}>
+                        {calledTickets.map((ticket) => {
+                          const employee = employeesById[ticket.assigned_employee_id];
+                          const isCalled = ticket.status === 'called';
+                          return (
+                            <motion.div
+                              key={ticket.id}
+                              layout
+                              initial={{ opacity: 0, y: 40 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, x: -60 }}
+                              transition={{ type: 'spring', stiffness: 260, damping: 26 }}
+                              className={`flex-1 min-h-0 max-h-[34%] flex items-center justify-between gap-2 sm:gap-4 rounded-xl sm:rounded-2xl px-3 sm:px-6 border-2 ${
+                                isCalled
+                                  ? 'bg-emerald-50 border-emerald-400 shadow-lg shadow-emerald-200/60'
+                                  : 'bg-white border-purple-100'
+                              }`}
+                            >
+                              <div className="flex items-baseline gap-2 sm:gap-3 min-w-0">
+                                <span className="text-xs sm:text-lg font-bold text-gray-500 font-mono">N°</span>
+                                <motion.span
+                                  animate={isCalled ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+                                  transition={isCalled ? { duration: 1.5, repeat: Infinity, ease: 'easeInOut' } : {}}
+                                  className={`font-extrabold tracking-tight leading-none font-mono text-4xl sm:text-6xl xl:text-7xl ${
+                                    isCalled ? 'text-emerald-600' : 'text-purple-700'
+                                  }`}
+                                >
+                                  {String(ticket.ticket_number).padStart(2, '0')}
+                                </motion.span>
+                              </div>
+                              <div className="flex flex-col items-end gap-1 sm:gap-2 shrink-0">
+                                {employee?.employee_number != null && (
+                                  <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 sm:px-4 sm:py-1.5 rounded-full text-xs sm:text-xl font-bold flex items-center gap-1">
+                                    <MapPin className="h-3 w-3 sm:h-5 sm:w-5" />
+                                    Place {employee.employee_number}
+                                  </span>
+                                )}
+                                <span
+                                  className={`text-[10px] sm:text-sm font-semibold uppercase tracking-wider ${
+                                    isCalled ? 'text-emerald-700 animate-pulse' : 'text-purple-500'
+                                  }`}
+                                >
+                                  {isCalled ? 'Appelé' : 'En cours'}
+                                </span>
+                              </div>
+                            </motion.div>
+                          );
+                        })}
+                      </AnimatePresence>
                     ) : (
-                      <div className="text-center text-gray-400">
+                      <div className="flex-1 flex flex-col items-center justify-center text-center text-gray-400">
                         <div className="p-3 sm:p-6 rounded-full bg-gray-100 w-16 h-16 sm:w-28 sm:h-28 flex items-center justify-center mx-auto mb-2 sm:mb-4">
                           <Bell className="h-8 w-8 sm:h-14 sm:w-14 text-gray-300" />
                         </div>
