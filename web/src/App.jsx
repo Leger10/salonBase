@@ -112,6 +112,7 @@ import AdminBookingSettingsPage from "@/pages/AdminBookingSettingsPage.jsx";
 import MarketingPage from "@/pages/MarketingPage.jsx";
 import SMSTemplatesPage from "@/pages/SMSTemplatesPage.jsx";
 import CashierPage from "@/pages/CashierPage.jsx";
+import EmployeeCashierGuard from "@/components/EmployeeCashierGuard.jsx";
 import PaymentIntegrationPage from "@/pages/PaymentIntegrationPage.jsx";
 import AdminBranchesPage from "./pages/AdminBranchesPage.jsx";
 import AdminEquipmentPage from "@/pages/AdminEquipmentPage.jsx";
@@ -660,6 +661,14 @@ function App() {
                       <Route
                         path="tickets"
                         element={<EmployeeTicketQueuePage />}
+                      />
+                      <Route
+                        path="cashier"
+                        element={
+                          <EmployeeCashierGuard>
+                            <CashierPage />
+                          </EmployeeCashierGuard>
+                        }
                       />
                       <Route
                         path="schedule"

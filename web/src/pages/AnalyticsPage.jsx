@@ -46,6 +46,7 @@ import { format, differenceInCalendarDays, subDays, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import { supabase } from '@/lib/supabase';
 import { useAuth } from "@/contexts/AuthContext";
+import { isRevenueTx, txNetAmount } from "@/lib/revenue";
 
 const COLORS = ["#ec4899", "#06b6d4", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444"];
 
@@ -153,14 +154,14 @@ export default function AnalyticsPage() {
           supabase
             .from("transactions")
             .select(
-              "id, amount, payment_method, transaction_date, status, customer_name, client_id, transaction_type",
+              "id, amount, total_after_discount, payment_method, transaction_date, status, customer_name, client_id, transaction_type, source",
             )
             .eq("tenant_id", tenantId)
             .gte("transaction_date", `${start}T00:00:00`)
             .lte("transaction_date", `${end}T23:59:59`),
           supabase
             .from("transactions")
-            .select("id, amount, transaction_date, status")
+            .select("id, amount, total_after_discount, transaction_date, status")
             .eq("tenant_id", tenantId)
             .gte("transaction_date", `${prevStart}T00:00:00`)
             .lte("transaction_date", `${prevEnd}T23:59:59`),
@@ -175,42 +176,30 @@ export default function AnalyticsPage() {
       const transactions = txRes.data || [];
       const prevTransactions = prevTxRes.data || [];
 
-      const isRevenue = (t) => t.status !== "cancelled" && t.status !== "refunded";
+      // Même règle que la caisse et le tableau de bord (src/lib/revenue.js).
+      const isRevenue = isRevenueTx;
 
       // ----- Revenus : privilégie la caisse, sinon les RDV terminés -----
       const txRevenue = transactions
         .filter(isRevenue)
-        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+        .reduce((sum, t) => sum + txNetAmount(t), 0);
       const prevTxRevenue = prevTransactions
         .filter(isRevenue)
-        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+        .reduce((sum, t) => sum + txNetAmount(t), 0);
 
       const completed = appointments.filter((a) => a.status === "completed");
-      const apptRevenue = completed.reduce(
-        (sum, a) => sum + Number(a.total_price || 0),
-        0,
-      );
-      const prevApptRevenue = prevAppointments
-        .filter((a) => a.status === "completed")
-        .reduce((sum, a) => sum + Number(a.total_price || 0), 0);
 
-      const useTransactions = transactions.length > 0;
-      const totalRevenue = useTransactions ? txRevenue : apptRevenue;
-      const prevRevenue = useTransactions ? prevTxRevenue : prevApptRevenue;
+      // Le CA est toujours l'argent encaissé : un RDV terminé non payé n'en
+      // fait pas partie (sinon les chiffres diffèrent de la caisse).
+      const totalRevenue = txRevenue;
+      const prevRevenue = prevTxRevenue;
 
       // Revenus journaliers
       const dailyMap = {};
-      if (useTransactions) {
-        transactions.filter(isRevenue).forEach((t) => {
-          const day = String(t.transaction_date).slice(0, 10);
-          dailyMap[day] = (dailyMap[day] || 0) + Number(t.amount || 0);
-        });
-      } else {
-        completed.forEach((a) => {
-          const day = String(a.appointment_date).slice(0, 10);
-          dailyMap[day] = (dailyMap[day] || 0) + Number(a.total_price || 0);
-        });
-      }
+      transactions.filter(isRevenue).forEach((t) => {
+        const day = String(t.transaction_date).slice(0, 10);
+        dailyMap[day] = (dailyMap[day] || 0) + txNetAmount(t);
+      });
 
       // Remplir les jours sans transaction pour une courbe continue
       const apptMap = {};
@@ -310,7 +299,7 @@ export default function AnalyticsPage() {
       const methodMap = {};
       transactions.filter(isRevenue).forEach((t) => {
         const m = t.payment_method || "Non précisé";
-        methodMap[m] = (methodMap[m] || 0) + Number(t.amount || 0);
+        methodMap[m] = (methodMap[m] || 0) + txNetAmount(t);
       });
       const methods = Object.entries(methodMap).map(([name, value]) => ({
         name,

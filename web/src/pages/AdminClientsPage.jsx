@@ -69,6 +69,14 @@ import {
 } from "@/components/ui/popover.jsx";
 import { cn } from "@/lib/utils";
 import { aggregateClientActivity, activityForClient } from "@/lib/clientActivity";
+import {
+  ACTIVE_DAYS,
+  LOYAL_MIN_VISITS,
+  getLoyaltyTier,
+  isActiveClient,
+  isLoyalClient,
+  isNewClient,
+} from "@/lib/loyalty";
 
 export default function AdminClientsPage() {
   const { currentUser } = useAuth();
@@ -169,7 +177,7 @@ export default function AdminClientsPage() {
           supabase
             .from("transactions")
             .select(
-              "id, client_id, customer_id, customer_name, customer_phone, amount, status, created_at, transaction_date"
+              "id, client_id, customer_id, customer_name, customer_phone, amount, total_after_discount, status, created_at, transaction_date"
             )
             .eq("tenant_id", tenantId),
           supabase
@@ -219,6 +227,8 @@ export default function AdminClientsPage() {
           totalGiftCards: s.giftCards,
           totalRevenue: s.revenue,
           totalVisits: s.appointments + s.tickets,
+          // Visites réellement effectuées (RDV et tickets terminés).
+          completedVisits: s.completedAppointments + s.completedTickets,
           lastVisit: s.lastVisit,
           loyalty_points: client.loyalty_points || 0,
           activityDates: s.activityDates,
@@ -230,14 +240,10 @@ export default function AdminClientsPage() {
 
       // Calculer les statistiques globales
       const total = clientsWithStats.length;
-      const active = clientsWithStats.filter((c) => c.totalVisits > 0).length;
-      const newClients = clientsWithStats.filter((c) => {
-        const created = new Date(c.created_at);
-        const now = new Date();
-        const diffDays = Math.floor((now - created) / (1000 * 60 * 60 * 24));
-        return diffDays <= 30;
-      }).length;
-      const loyal = clientsWithStats.filter((c) => c.totalVisits >= 5).length;
+      // Mêmes règles que Marketing et Fidélité (src/lib/loyalty.js).
+      const active = clientsWithStats.filter((c) => isActiveClient(c.lastVisit)).length;
+      const newClients = clientsWithStats.filter((c) => isNewClient(c.created_at)).length;
+      const loyal = clientsWithStats.filter((c) => isLoyalClient(c.completedVisits)).length;
       const totalRevenue = clientsWithStats.reduce(
         (sum, c) => sum + c.totalRevenue,
         0
@@ -300,16 +306,11 @@ export default function AdminClientsPage() {
 
     // Filtre par type
     if (filterType === "active") {
-      filtered = filtered.filter((c) => c.totalVisits > 0);
+      filtered = filtered.filter((c) => isActiveClient(c.lastVisit));
     } else if (filterType === "loyal") {
-      filtered = filtered.filter((c) => c.totalVisits >= 5);
+      filtered = filtered.filter((c) => isLoyalClient(c.completedVisits));
     } else if (filterType === "new") {
-      filtered = filtered.filter((c) => {
-        const created = new Date(c.created_at);
-        const now = new Date();
-        const diffDays = Math.floor((now - created) / (1000 * 60 * 60 * 24));
-        return diffDays <= 30;
-      });
+      filtered = filtered.filter((c) => isNewClient(c.created_at));
     }
 
     // Filtre par date d'activité (période)
@@ -323,14 +324,9 @@ export default function AdminClientsPage() {
   // Calculer les statistiques filtrées
   const getFilteredStats = useCallback(() => {
     const total = filteredClients.length;
-    const active = filteredClients.filter((c) => c.totalVisits > 0).length;
-    const newClients = filteredClients.filter((c) => {
-      const created = new Date(c.created_at);
-      const now = new Date();
-      const diffDays = Math.floor((now - created) / (1000 * 60 * 60 * 24));
-      return diffDays <= 30;
-    }).length;
-    const loyal = filteredClients.filter((c) => c.totalVisits >= 5).length;
+    const active = filteredClients.filter((c) => isActiveClient(c.lastVisit)).length;
+    const newClients = filteredClients.filter((c) => isNewClient(c.created_at)).length;
+    const loyal = filteredClients.filter((c) => isLoyalClient(c.completedVisits)).length;
     const totalRevenue = filteredClients.reduce(
       (sum, c) => sum + c.totalRevenue,
       0
@@ -382,14 +378,17 @@ export default function AdminClientsPage() {
     return config[status] || config.pending;
   };
 
-  const getLoyaltyLevel = (points) => {
-    if (points >= 100)
-      return { label: "⭐ VIP", className: "bg-purple-100 text-purple-800" };
-    if (points >= 50)
-      return { label: "🌟 Régulier", className: "bg-blue-100 text-blue-800" };
-    if (points >= 20)
-      return { label: "✨ Fidèle", className: "bg-green-100 text-green-800" };
-    return { label: "🆕 Nouveau", className: "bg-gray-100 text-gray-800" };
+  // Badge d'un client : palier de fidélité (mêmes paliers que /admin/loyalty),
+  // « Nouveau » seulement pendant ses 30 premiers jours, tant qu'il n'est pas venu.
+  const getLoyaltyLevel = (client) => {
+    const tier = getLoyaltyTier(client.loyalty_points);
+    if ((client.loyalty_points || 0) === 0 && !client.completedVisits && isNewClient(client.created_at)) {
+      return { label: "🆕 Nouveau", className: "bg-gray-100 text-gray-800" };
+    }
+    if (!isActiveClient(client.lastVisit) && client.lastVisit) {
+      return { label: `${tier.icon} ${tier.name} · inactif`, className: "bg-red-50 text-red-700" };
+    }
+    return { label: `${tier.icon} ${tier.name}`, className: tier.className };
   };
 
   // Exporter selon le type sélectionné
@@ -859,6 +858,7 @@ export default function AdminClientsPage() {
                 <p className="text-xl font-bold text-green-600">
                   {filteredStats.active}
                 </p>
+                <p className="text-[10px] text-muted-foreground">venus depuis {ACTIVE_DAYS} j</p>
               </div>
               <Activity className="h-8 w-8 text-green-500 opacity-60" />
             </div>
@@ -872,6 +872,7 @@ export default function AdminClientsPage() {
                 <p className="text-xl font-bold text-blue-600">
                   {filteredStats.new}
                 </p>
+                <p className="text-[10px] text-muted-foreground">inscrits depuis 30 j</p>
               </div>
               <UserPlus className="h-8 w-8 text-blue-500 opacity-60" />
             </div>
@@ -885,6 +886,7 @@ export default function AdminClientsPage() {
                 <p className="text-xl font-bold text-purple-600">
                   {filteredStats.loyal}
                 </p>
+                <p className="text-[10px] text-muted-foreground">{LOYAL_MIN_VISITS} visites ou plus</p>
               </div>
               <Award className="h-8 w-8 text-purple-500 opacity-60" />
             </div>
@@ -1070,7 +1072,7 @@ export default function AdminClientsPage() {
                 </TableHeader>
                 <TableBody>
                   {filteredClients.map((client) => {
-                    const loyaltyLevel = getLoyaltyLevel(client.loyalty_points);
+                    const loyaltyLevel = getLoyaltyLevel(client);
                     return (
                       <TableRow key={client.id} className="hover:bg-muted/30">
                         <TableCell>

@@ -529,10 +529,10 @@ export default function ProductsPage() {
     }
   };
 
-  const isVideoFile = (url) => {
+  const isVideoUrl = (url) => {
     if (!url) return false;
     const videoExtensions = ['.mp4', '.webm', '.ogg', '.mov', '.avi', '.mkv'];
-    return videoExtensions.some(ext => url.toLowerCase().includes(ext));
+    return videoExtensions.some(ext => String(url).toLowerCase().includes(ext));
   };
 
   // Filtrer les produits
@@ -600,7 +600,7 @@ export default function ProductsPage() {
   const renderFilePreview = () => {
     if (!filePreview) {
       if (formData.image_url && !editingId) {
-        if (isVideoFile(formData.image_url)) {
+        if (isVideoUrl(formData.image_url)) {
           return (
             <video
               src={formData.image_url}
@@ -985,7 +985,7 @@ export default function ProductsPage() {
                   {filteredProducts.map((p) => {
                     const stockStatus = getStockStatus(p.stock_quantity);
                     const isActive = p.is_active !== false && p.is_active !== undefined;
-                    const isVideo = isVideoFile(p.image_url);
+                    const isVideo = isVideoUrl(p.image_url);
                     const catInfo = STANDARD_CATEGORIES.find(c => c.value === p.category);
                     const isCustom = !catInfo;
                     

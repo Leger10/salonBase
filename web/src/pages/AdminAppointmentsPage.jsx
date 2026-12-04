@@ -540,7 +540,7 @@ export default function AdminAppointmentsPage() {
 
   const today = new Date().toISOString().split("T")[0];
   const todayAppointments = appointments.filter(
-    (a) => a.appointment_date === today && a.status !== "archived",
+    (a) => String(a.appointment_date || "").slice(0, 10) === today && a.status !== "archived",
   );
   const upcomingAppointments = appointments.filter(
     (a) => a.appointment_date > today && a.status === "confirmed",
@@ -768,7 +768,7 @@ export default function AdminAppointmentsPage() {
     try {
       const today = new Date().toISOString().split("T")[0];
       const todayAppointments = appointments.filter(
-        (a) => a.appointment_date === today && a.status !== "archived",
+        (a) => String(a.appointment_date || "").slice(0, 10) === today && a.status !== "archived",
       );
 
       if (todayAppointments.length === 0) {

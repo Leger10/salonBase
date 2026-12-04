@@ -210,6 +210,10 @@ const COLUMNS = {
   employees: {
     archived_at: 'DATETIME(3) NULL',
   },
+  // Points de fidelite attribues par la transaction (NULL = pas encore traitee).
+  transactions: {
+    loyalty_points: 'INT NULL',
+  },
   tenants: {
     parent_tenant_id: 'CHAR(36) NULL',
     referred_by_influencer_id: 'CHAR(36) NULL',

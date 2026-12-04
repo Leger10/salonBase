@@ -266,7 +266,7 @@ const generateReceiptPDF = (subscription, tenantInfo) => {
                 <strong>#${subscription.receipt_number || subscription.id.substring(0, 8).toUpperCase()}</strong>
                 <div>
                   <span class="badge ${subscription.status === 'active' || subscription.status === 'completed' || subscription.status === 'paid' ? 'badge-success' : 'badge-pending'}">
-                    ${subscription.status === 'active' || subscription.status === 'completed' || subscription.status === 'paid' ? '✅ Actif' : '⏳ En attente'}
+                    ${subscription.status === 'active' || subscription.status === 'completed' || subscription.status === 'paid' ? '✅ Actif' : subscription.status === 'expired' ? '⌛ Expiré (payé)' : subscription.status === 'cancelled' ? '✖ Annulé' : '⏳ En attente'}
                   </span>
                 </div>
               </div>
@@ -436,22 +436,20 @@ export default function AdminPaymentsPage() {
       console.log(`✅ ${data?.length || 0} abonnements récupérés`);
 
       const formattedPayments = (data || []).map((sub) => {
-        let planName = sub.plan_name || sub.name || "Plan Standard";
-        
-        if (!planName || planName === "Plan Standard") {
-          const price = sub.amount || 0;
-          if (price <= 10000) planName = "Plan Basic";
-          else if (price <= 25000) planName = "Plan Pro";
-          else if (price <= 50000) planName = "Plan Premium";
-          else planName = "Plan Enterprise";
-        }
+        // Le nom du pack est enregistré dans « plan » (ex. « Essentiel - 1 an ») :
+        // on n'invente plus de nom à partir du prix.
+        const planName = sub.plan || sub.plan_name || sub.name || "Abonnement";
+        // Un abonnement payé dont la date de fin est passée n'est plus actif.
+        const isPaid = ["active", "completed", "paid"].includes(sub.status);
+        const ended = sub.end_date && new Date(sub.end_date) < new Date();
+        const status = isPaid && ended ? "expired" : sub.status || "pending";
 
         return {
           id: sub.id,
           receipt_number: sub.receipt_number || `SUB-${String(sub.id).substring(0, 8).toUpperCase()}`,
           plan_name: planName,
           amount: sub.amount || 0,
-          status: sub.status || "pending",
+          status,
           created_at: sub.created_at,
           start_date: sub.start_date,
           end_date: sub.end_date,

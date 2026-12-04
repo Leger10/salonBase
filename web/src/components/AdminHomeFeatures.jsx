@@ -162,8 +162,8 @@ const features = [
   },
   { 
     id: 'plannings',
-    title: 'Plannings',
-    description: 'Gérez les plannings de votre équipe en temps réel',
+    title: 'Publications',
+    description: 'Annonces, promotions, publicités et formations visibles sur votre vitrine',
     icon: Clock,
     path: '/admin/plannings',
     color: 'from-sky-500 to-sky-600',
@@ -210,19 +210,11 @@ const features = [
     title: 'Inventaire',
     description: 'Gestion complète de l\'inventaire',
     icon: ClipboardList,
-    path: '/admin/inventory',
+    path: '/admin/products', // l'inventaire est géré dans Produits & Stock
     color: 'from-lime-500 to-lime-600',
     category: 'Catalogue'
   },
-  { 
-    id: 'suppliers',
-    title: 'Fournisseurs',
-    description: 'Gérez vos fournisseurs et commandes',
-    icon: Truck,
-    path: '/admin/suppliers',
-    color: 'from-stone-500 to-stone-600',
-    category: 'Catalogue'
-  },
+  // Fournisseurs : pas encore de page (/admin/suppliers renvoyait une 404)
   { 
     id: 'settings',
     title: 'Paramètres',

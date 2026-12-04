@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { HttpError } from './middleware/auth.js';
 import { afterDelete, afterInsert, afterUpdate, WATCHED } from './push/hooks.js';
+import { awardSafely } from './loyalty.js';
 import { assertSubscriptionActive } from './subscription-entitlement.js';
 
 // Tables Better Auth et tables gerees uniquement par des endpoints dedies
@@ -959,6 +960,8 @@ export async function runQuery(ctx, body) {
       // Effets de bord (notifications push) : seulement APRES un commit reussi,
       // et jamais bloquants (les erreurs sont captees dans hooks.js).
       await afterInsert(table.table, snake);
+      // Fidelite : un encaissement termine credite le client (une seule fois).
+      if (table.table === 'transactions') await awardSafely(snake.map((r) => r.id).filter(Boolean));
       return {
         data: snake,
         error: null,
@@ -993,6 +996,11 @@ export async function runQuery(ctx, body) {
     // / annulation d'un rendez-vous cote notifications.
     const watched = WATCHED.has(table.table);
     const previous = watched ? await prisma[client].findMany({ where }) : [];
+    // Transactions passees a « completed » apres coup (commande payee a la
+    // caisse...) : on retient les ids pour crediter la fidelite apres l'ecriture.
+    const loyaltyIds = table.table === 'transactions'
+      ? (await prisma.transaction.findMany({ where, select: { id: true } })).map((r) => r.id)
+      : [];
     const sharedSubscriptionFields = [
       'subscriptionPlan',
       'subscriptionStatus',
@@ -1028,6 +1036,7 @@ export async function runQuery(ctx, body) {
       updated = await prisma[client].updateMany({ where, data });
     }
     if (watched && updated.count > 0) await afterUpdate(table.table, previous, body.payload);
+    if (loyaltyIds.length && updated.count > 0) await awardSafely(loyaltyIds);
     return { data: [], error: null, count: updated.count };
   }
 

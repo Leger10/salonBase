@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext.jsx';
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/api.js';
+import { LOYALTY_TIERS, getLoyaltyTier } from '@/lib/loyalty';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Input } from '@/components/ui/input.jsx';
@@ -13,27 +15,16 @@ import { Skeleton } from '@/components/ui/skeleton.jsx';
 import { Switch } from '@/components/ui/switch.jsx';
 import {
   Award, Search, Star, TrendingUp, Gift, Plus, Minus, Edit, Save,
-  Crown, Sparkles, Trash2, Pencil,
+  Crown, Sparkles, Trash2, Pencil, History, Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog.jsx';
 
-const TIERS = [
-  { name: "Bronze", minPoints: 0 },
-  { name: "Silver", minPoints: 500 },
-  { name: "Gold", minPoints: 1000 },
-  { name: "Platinum", minPoints: 2500 },
-];
-
+// Paliers partagés avec /admin/clients (src/lib/loyalty.js).
 function getTierFromPoints(points = 0) {
-  if (points >= 2500)
-    return { name: "Platinum", icon: "💎", color: "bg-cyan-100 text-cyan-800 border-cyan-300" };
-  if (points >= 1000)
-    return { name: "Gold", icon: "🥇", color: "bg-yellow-100 text-yellow-800 border-yellow-300" };
-  if (points >= 500)
-    return { name: "Silver", icon: "🥈", color: "bg-slate-100 text-slate-800 border-slate-300" };
-  return { name: "Bronze", icon: "🥉", color: "bg-amber-100 text-amber-800 border-amber-300" };
-};
+  const tier = getLoyaltyTier(points);
+  return { name: tier.name, icon: tier.icon, color: tier.className };
+}
 
 const generateRewardCode = () =>
   "RWRD-" + Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -47,6 +38,9 @@ export default function AdminLoyaltyPage() {
   const [searchTerm, setSearchTerm] = useState("");
 
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
+  const [redeemClient, setRedeemClient] = useState(null);
+  const [redeeming, setRedeeming] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
   const [selectedClient, setSelectedClient] = useState(null);
   const [pointsToAdd, setPointsToAdd] = useState(0);
 
@@ -178,10 +172,8 @@ export default function AdminLoyaltyPage() {
 
       const { error } = await supabase
         .from("clients")
-        .update({
-          loyalty_points: Math.max(0, newPoints),
-          updated_at: new Date().toISOString(),
-        })
+        // La table clients n'a pas de colonne updated_at : ne pas l'envoyer.
+        .update({ loyalty_points: Math.max(0, newPoints) })
         .eq("id", selectedClient.id);
 
       if (error) throw error;
@@ -198,6 +190,61 @@ export default function AdminLoyaltyPage() {
     } catch (error) {
       console.error("Error adjusting points:", error);
       toast.error("Erreur lors de l'ajustement des points");
+    }
+  };
+
+  // Offre une récompense à un client : ses points baissent du coût de la
+  // récompense et l'utilisation est comptée sur la récompense.
+  const handleRedeem = async (reward) => {
+    if (!redeemClient || !reward) return;
+    const cost = Number(reward.value) || 0;
+    const balance = redeemClient.loyalty_points || 0;
+    if (cost > balance) {
+      toast.error("Points insuffisants pour cette récompense");
+      return;
+    }
+    setRedeeming(true);
+    try {
+      const { error } = await supabase
+        .from("clients")
+        .update({ loyalty_points: balance - cost })
+        .eq("id", redeemClient.id);
+      if (error) throw error;
+      await supabase
+        .from("promotions")
+        .update({ used_count: (reward.used_count || 0) + 1, updated_at: new Date().toISOString() })
+        .eq("id", reward.id);
+      toast.success(
+        `🎁 « ${reward.name} » offert à ${redeemClient.displayName} (−${cost} points)`,
+        { description: `Code à remettre au client : ${reward.code}` },
+      );
+      setRedeemClient(null);
+      fetchLoyaltyData();
+      fetchRewards();
+    } catch (error) {
+      console.error("Error redeeming reward:", error);
+      toast.error("Impossible d'offrir la récompense");
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  // Attribue les points des encaissements passés (une seule fois par paiement).
+  const handleBackfill = async () => {
+    setBackfilling(true);
+    try {
+      const result = await apiFetch("/api/admin/loyalty/backfill", { method: "POST" });
+      toast.success(
+        result.points > 0
+          ? `${result.points.toLocaleString("fr-FR")} points attribués à partir de ${result.credited} encaissement(s)`
+          : "Tous les encaissements ont déjà rapporté leurs points",
+      );
+      fetchLoyaltyData();
+    } catch (error) {
+      console.error("Error backfilling loyalty points:", error);
+      toast.error("Impossible d'attribuer les points de l'historique");
+    } finally {
+      setBackfilling(false);
     }
   };
 
@@ -376,7 +423,12 @@ export default function AdminLoyaltyPage() {
         </h1>
         <p className="text-muted-foreground mt-1">
           Gérez les points, les paliers et les récompenses de vos clients.
+          Chaque encaissement en caisse crédite automatiquement le client.
         </p>
+        <Button variant="outline" size="sm" className="mt-3 gap-2" onClick={handleBackfill} disabled={backfilling}>
+          {backfilling ? <Loader2 className="h-4 w-4 animate-spin" /> : <History className="h-4 w-4" />}
+          Attribuer les points des encaissements passés
+        </Button>
       </div>
 
       {/* Statistiques */}
@@ -384,8 +436,9 @@ export default function AdminLoyaltyPage() {
         <Card className="border-none shadow-sm bg-gradient-to-br from-primary/10 to-transparent">
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="text-sm text-muted-foreground">Clients fidélisés</p>
-              <p className="text-2xl font-bold">{clients.length}</p>
+              <p className="text-sm text-muted-foreground">Clients avec des points</p>
+              <p className="text-2xl font-bold">{activeClients}</p>
+              <p className="text-xs text-muted-foreground">sur {clients.length} clients</p>
             </div>
             <Award className="h-8 w-8 text-primary opacity-60" />
           </CardContent>
@@ -505,6 +558,16 @@ export default function AdminLoyaltyPage() {
                           >
                             <Plus className="h-3 w-3" />
                             Ajuster
+                          </Button>
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="gap-1 ml-2"
+                            disabled={!(client.loyalty_points > 0)}
+                            onClick={() => setRedeemClient(client)}
+                          >
+                            <Gift className="h-3 w-3" />
+                            Récompenser
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -687,12 +750,7 @@ export default function AdminLoyaltyPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                { name: "Bronze", min: 0, icon: "🥉" },
-                { name: "Silver", min: 500, icon: "🥈" },
-                { name: "Gold", min: 1000, icon: "🥇" },
-                { name: "Platinum", min: 2500, icon: "💎" },
-              ].map((tier) => (
+              {LOYALTY_TIERS.map((tier) => (
                 <div
                   key={tier.name}
                   className="rounded-xl border p-4 flex items-center gap-3"
@@ -710,6 +768,44 @@ export default function AdminLoyaltyPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Modal : offrir une récompense */}
+      <Dialog open={Boolean(redeemClient)} onOpenChange={(open) => !open && setRedeemClient(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Offrir une récompense</DialogTitle>
+            <DialogDescription>
+              {redeemClient?.displayName} a {redeemClient?.loyalty_points || 0} points.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {rewards.filter((r) => r.is_active).length === 0 ? (
+              <p className="text-sm text-muted-foreground py-4 text-center">
+                Aucune récompense active. Créez-en une dans l'onglet « Récompenses ».
+              </p>
+            ) : (
+              rewards
+                .filter((r) => r.is_active)
+                .sort((a, b) => Number(a.value) - Number(b.value))
+                .map((reward) => {
+                  const cost = Number(reward.value) || 0;
+                  const affordable = cost <= (redeemClient?.loyalty_points || 0);
+                  return (
+                    <div key={reward.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{reward.name}</p>
+                        <p className="text-xs text-muted-foreground">{cost} points · code {reward.code}</p>
+                      </div>
+                      <Button size="sm" disabled={!affordable || redeeming} onClick={() => handleRedeem(reward)}>
+                        {affordable ? "Offrir" : "Points insuffisants"}
+                      </Button>
+                    </div>
+                  );
+                })
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal ajustement points */}
       <Dialog open={adjustModalOpen} onOpenChange={setAdjustModalOpen}>
