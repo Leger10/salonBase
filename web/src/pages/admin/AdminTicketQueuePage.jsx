@@ -84,6 +84,7 @@ function AdminTicketQueuePage() {
     isPlaying: audioPlaying,
     announceTicket,
     playNotificationOnly,
+    unlockAudio,
   } = useAudioAnnouncement();
 
   // Récupérer les infos du tenant
@@ -194,7 +195,7 @@ function AdminTicketQueuePage() {
 
       const today = selectedDate || new Date().toISOString().split("T")[0];
       let ticketsData = allTickets || [];
-      ticketsData = ticketsData.filter((t) => t.date === today);
+      ticketsData = ticketsData.filter((t) => String(t.date ?? '').slice(0, 10) === today);
 
       const archived = ticketsData.filter(
         (t) => t.status === "archived",
@@ -387,6 +388,8 @@ function AdminTicketQueuePage() {
 
   // ✅ HANDLER APPEL - Plusieurs appels simultanés
   const handleCallTicket = async (ticketId, employeeId) => {
+    // Avant tout await : autorise la voix sur iPhone / Android
+    if (soundEnabled) unlockAudio();
     try {
       const ticket = tickets.find((t) => t.id === ticketId);
       const employee = employees.find((e) => e.id === employeeId);
@@ -434,28 +437,18 @@ function AdminTicketQueuePage() {
         },
       }));
 
-      // ✅ Jouer l'annonce vocale (sans pause après notification)
-      if (soundEnabled && audioReady) {
-        await announceTicket(ticket.ticket_number, employeeNumber);
-        setAnnouncementStates((prev) => ({
-          ...prev,
-          [ticketId]: {
-            ...prev[ticketId],
-            hasPlayed: true,
-          },
-        }));
-      } else if (soundEnabled) {
-        await playNotificationOnly();
-        setAnnouncementStates((prev) => ({
-          ...prev,
-          [ticketId]: {
-            ...prev[ticketId],
-            hasPlayed: true,
-          },
-        }));
+      // Liste à jour tout de suite ; l'annonce vocale suit en file d'attente
+      // (sans bloquer l'écran, sans perdre un appel rapproché).
+      fetchData();
+      if (soundEnabled) {
+        announceTicket(ticket.ticket_number, employeeNumber).then(() => {
+          setAnnouncementStates((prev) =>
+            prev[ticketId]
+              ? { ...prev, [ticketId]: { ...prev[ticketId], hasPlayed: true } }
+              : prev,
+          );
+        });
       }
-
-      await fetchData();
     } catch (error) {
       console.error("Error calling ticket:", error);
       toast.error("Erreur lors de l'appel");
@@ -464,6 +457,7 @@ function AdminTicketQueuePage() {
 
   // ✅ Fonction pour répéter l'annonce d'un ticket spécifique
   const handleRepeatAnnouncement = async (ticketId) => {
+    if (soundEnabled) unlockAudio();
     const state = announcementStates[ticketId];
     if (!state) {
       toast.error("Aucun appel en cours à répéter");
@@ -483,23 +477,30 @@ function AdminTicketQueuePage() {
       return;
     }
 
-    toast.info(`🔊 Répétition de l'appel du ticket #${ticket.ticket_number}`);
-
-    if (soundEnabled && audioReady) {
-      await announceTicket(ticket.ticket_number, employeeNumber);
-    } else if (soundEnabled) {
-      await playNotificationOnly();
+    if (!soundEnabled) {
+      toast.warning("Le son est coupé : activez-le pour répéter l'annonce");
+      return;
     }
+
+    // Chaque appui ajoute une annonce à la file : on peut répéter autant de
+    // fois que nécessaire, sans que les voix se chevauchent.
+    toast.info(`🔊 Répétition de l'appel du ticket #${ticket.ticket_number}`);
+    announceTicket(ticket.ticket_number, employeeNumber).then(() => {
+      setAnnouncementStates((prev) =>
+        prev[ticketId]
+          ? { ...prev, [ticketId]: { ...prev[ticketId], hasPlayed: true } }
+          : prev,
+      );
+    });
   };
 
   // ✅ Fonction pour basculer le son
   const toggleSound = () => {
     setSoundEnabled(!soundEnabled);
     if (!soundEnabled) {
+      unlockAudio();
       toast.info("🔊 Son activé");
-      if (audioReady) {
-        playNotificationOnly();
-      }
+      playNotificationOnly();
     } else {
       toast.info("🔇 Son désactivé");
     }
@@ -1541,7 +1542,6 @@ function AdminTicketQueuePage() {
                                 size="sm"
                                 variant="outline"
                                 className="gap-2 rounded-xl border-amber-500 text-amber-600 hover:bg-amber-50"
-                                disabled={!hasPlayed}
                               >
                                 <Bell className="h-4 w-4" />
                                 Répéter
@@ -1680,23 +1680,11 @@ function AdminTicketQueuePage() {
                         {/* ✅ Bouton Répéter pour chaque ticket */}
                         <Button
                           onClick={() => handleRepeatAnnouncement(callingTicket.id)}
-                          disabled={!hasPlayed}
-                          className={`backdrop-blur-sm transition-all hover:scale-105 active:scale-95 shadow-lg rounded-xl px-4 py-2 text-xs font-medium border ${
-                            hasPlayed
-                              ? "bg-amber-500/30 text-white hover:bg-amber-500/40 border-amber-400/50"
-                              : "bg-gray-500/20 text-gray-400 border-gray-400/30 cursor-not-allowed"
-                          }`}
-                          title={
-                            hasPlayed
-                              ? "Répéter l'annonce vocale"
-                              : "Attendez que l'annonce soit terminée"
-                          }
+                          className="backdrop-blur-sm transition-all hover:scale-105 active:scale-95 shadow-lg rounded-xl px-4 py-2 text-xs font-medium border bg-amber-500/30 text-white hover:bg-amber-500/40 border-amber-400/50"
+                          title="Répéter l'annonce vocale (autant de fois que nécessaire)"
                         >
                           <Bell className="h-3 w-3 mr-1" />
                           Répéter
-                          {!hasPlayed && (
-                            <Loader2 className="h-2 w-2 ml-1 animate-spin" />
-                          )}
                         </Button>
                       </div>
 

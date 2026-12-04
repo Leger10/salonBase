@@ -30,6 +30,7 @@ import { fr } from 'date-fns/locale';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { cn } from '@/lib/utils';
+import { audioService } from '@/services/AudioService';
 
 // ========== COMPOSANT : ÉTOILES ==========
 const renderStars = (rating, size = "h-4 w-4") => {
@@ -634,7 +635,7 @@ export default function EmployeeDashboard() {
       
       const visibleTickets = data?.filter(t => 
         t.assigned_employee_id === employeeId || 
-        (t.assigned_employee_id === null && t.status === 'waiting' && t.date === today)
+        (t.assigned_employee_id === null && t.status === 'waiting' && String(t.date ?? '').slice(0, 10) === today)
       ) || [];
 
       setTickets(visibleTickets);
@@ -884,6 +885,8 @@ export default function EmployeeDashboard() {
 
   // Handlers pour les tickets
   const handleCallTicket = async (ticketId) => {
+    // Avant tout await : autorise la voix sur iPhone / Android
+    audioService.unlock();
     if (!employeeData) {
       toast.error('Vous n\'êtes pas reconnu comme employé');
       return;
@@ -907,6 +910,10 @@ export default function EmployeeDashboard() {
       if (error) throw error;
       toast.success('Client appelé ! 🎯');
       fetchAllData();
+      const called = tickets.find((t) => t.id === ticketId);
+      if (called) {
+        audioService.announceTicket(called.ticket_number, employeeData.employee_number ?? 1);
+      }
     } catch (error) {
       console.error('Error calling ticket:', error);
       toast.error('Erreur lors de l\'appel');

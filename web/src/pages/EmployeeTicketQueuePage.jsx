@@ -14,6 +14,7 @@ import {
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
+import { audioService } from '@/services/AudioService';
 
 export default function EmployeeTicketQueuePage() {
   const { currentUser } = useAuth();
@@ -178,6 +179,8 @@ export default function EmployeeTicketQueuePage() {
   }, [searchTerm, filterStatus, tickets]);
 
   const handleCallTicket = async (ticketId) => {
+    // Avant tout await : autorise la voix sur iPhone / Android
+    audioService.unlock();
     if (!employee) {
       toast.error('Vous n\'êtes pas reconnu comme employé');
       return;
@@ -214,12 +217,11 @@ export default function EmployeeTicketQueuePage() {
 
       toast.success('Client appelé ! 🎯');
       fetchData();
-      
-      try {
-        const audio = new Audio('/notification.mp3');
-        audio.play().catch(e => console.log('Audio non supporté'));
-      } catch (e) {
-        console.log('Audio non supporté');
+
+      // Bip + annonce vocale (file d'attente, adaptée iPhone / Android)
+      const called = tickets.find((t) => t.id === ticketId);
+      if (called) {
+        audioService.announceTicket(called.ticket_number, employee.employee_number ?? 1);
       }
 
     } catch (error) {
