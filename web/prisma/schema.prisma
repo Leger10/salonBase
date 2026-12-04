@@ -1181,6 +1181,7 @@ model Transaction {
   totalAfterDiscount Decimal?     @default(0) @map("total_after_discount") @db.Decimal(10, 2)
   discountCode       String?      @map("discount_code") @db.VarChar(50)
   promosApplied      Json?        @default("[]") @map("promos_applied")
+  loyaltyPoints      Int?         @map("loyalty_points")
   appointment        Appointment? @relation("transactions_appointment_id_fkey", fields: [appointmentId], references: [id])
   cashier            Employee?    @relation("transactions_cashier_id_fkey", fields: [cashierId], references: [id])
   client             Client?      @relation("transactions_client_id_fkey", fields: [clientId], references: [id])

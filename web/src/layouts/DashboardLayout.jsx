@@ -396,11 +396,11 @@ function AdminFeaturesSidebar({ searchTerm, onSearchChange, location }) {
     { id: "promotions", title: "Promotions", description: "Gestion des promotions", icon: Tag, path: "/admin/promotions", category: "Marketing", alert: false },
     { id: "gift-cards", title: "Cartes cadeaux", description: "Gestion des cartes", icon: Gift, path: "/admin/gift-cards", category: "Marketing", alert: false },
     { id: "marketing", title: "Marketing", description: "Campagnes marketing", icon: MessageSquare, path: "/admin/marketing", category: "Marketing", alert: false },
-    { id: "plannings", title: "Plannings", description: "Gestion des plannings", icon: Clock, path: "/admin/plannings", category: "Gestion", alert: false },
+    { id: "plannings", title: "Publications", description: "Annonces sur la vitrine", icon: Clock, path: "/admin/plannings", category: "Gestion", alert: false },
     { id: "analytics", title: "Analytique", description: "Statistiques et rapports", icon: BarChart3, path: "/admin/analytics", category: "Analytique", alert: false },
     { id: "branches", title: "Établissements", description: "Gestion des succursales", icon: Building2, path: "/admin/branches", category: "Configuration", alert: false },
-    { id: "equipment", title: "Matériel", description: "Gestion du matériel", icon: Wrench, path: "/admin/products", category: "Configuration", alert: false },
-    { id: "booking", title: "Service à domicile", description: "Configuration réservation", icon: Globe, path: "/admin/appointments", category: "Configuration", alert: false },
+    { id: "equipment", title: "Matériel", description: "Gestion du matériel", icon: Wrench, path: "/admin/equipment", category: "Configuration", alert: false },
+    { id: "booking", title: "Service à domicile", description: "Configuration réservation", icon: Globe, path: "/admin/booking-settings", category: "Configuration", alert: false },
     { id: "subscription", title: "Abonnement", description: "Gestion de l'abonnement", icon: Crown, path: "/admin/subscription", category: "Configuration", alert: false },
     { id: "settings", title: "Paramètres", description: "Configuration du salon", icon: Settings, path: "/admin/settings", category: "Configuration", alert: false },
     { id: "support", title: "Support", description: "Aide et assistance", icon: Headphones, path: "/admin/support", category: "Support", alert: false },
@@ -562,7 +562,7 @@ function AdminFeaturesSidebar({ searchTerm, onSearchChange, location }) {
 // ============================================
 // EMPLOYEE FEATURES AVEC BADGES
 // ============================================
-function EmployeeFeaturesSidebar({ location }) {
+function EmployeeFeaturesSidebar({ location, isCashier = false }) {
   const [pendingTickets, setPendingTickets] = useState(0);
   const [pendingAppointments, setPendingAppointments] = useState(0);
   const { currentUser } = useAuth();
@@ -601,6 +601,8 @@ function EmployeeFeaturesSidebar({ location }) {
     { id: "emp-home", title: "Accueil", icon: Home, path: "/", alert: false },
     { id: "emp-dashboard", title: "Tableau de bord", icon: LayoutDashboard, path: "/employee/dashboard", alert: false },
     { id: "emp-tickets", title: "File d'attente", icon: Ticket, path: "/employee/tickets", alert: true, badge: 0 },
+    // La caisse n'apparait que pour les employes marques « caissier ».
+    ...(isCashier ? [{ id: "emp-cashier", title: "Caisse", icon: Receipt, path: "/employee/cashier", alert: false }] : []),
     { id: "emp-schedule", title: "Mon Planning", icon: Calendar, path: "/employee/schedule", alert: false },
     { id: "emp-appointments", title: "Mes Rendez-vous", icon: Clock, path: "/employee/appointments", alert: true, badge: 0 },
     { id: "emp-availability", title: "Disponibilités", icon: Clock, path: "/employee/availability", alert: false },
@@ -1079,6 +1081,7 @@ export default function DashboardLayout() {
         { name: "Accueil", path: "/", icon: Home },
         { name: "Tableau de bord", path: "/employee/dashboard", icon: LayoutDashboard },
         { name: "File d'attente", path: "/employee/tickets", icon: Ticket },
+        ...(employeeData?.is_cashier ? [{ name: "Caisse", path: "/employee/cashier", icon: Receipt }] : []),
         { name: "Mon Planning", path: "/employee/schedule", icon: Calendar },
         { name: "Mes Clients", path: "/employee/clients", icon: Users },
         { name: "Mon Profil", path: "/employee/profile", icon: User },
@@ -1112,7 +1115,7 @@ export default function DashboardLayout() {
     if (isVisitor) return <VisitorFeaturesSidebar location={location} tenantId={tenantId} />;
     else if (isSuperAdmin) return <SuperAdminFeaturesSidebar searchTerm={searchTerm} onSearchChange={setSearchTerm} location={location} />;
     else if (isAdmin) return <AdminFeaturesSidebar searchTerm={searchTerm} onSearchChange={setSearchTerm} location={location} />;
-    else if (isEmployee) return <EmployeeFeaturesSidebar location={location} />;
+    else if (isEmployee) return <EmployeeFeaturesSidebar location={location} isCashier={Boolean(employeeData?.is_cashier)} />;
     else if (isClient) return <ClientFeaturesSidebar location={location} />;
     return null;
   };

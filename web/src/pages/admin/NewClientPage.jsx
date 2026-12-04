@@ -105,8 +105,12 @@ export default function NewClientPage() {
           name: formData.name.trim(),
           email: formData.email || null,
           phone: formData.phone || null,
-          address: formData.address || null,
-          notes: formData.notes || null,
+          // La table clients n'a pas de colonne « address » : l'adresse est
+          // conservée en tête des notes pour ne pas faire échouer la création.
+          notes:
+            [formData.address?.trim() && `Adresse : ${formData.address.trim()}`, formData.notes?.trim()]
+              .filter(Boolean)
+              .join("\n") || null,
           loyalty_points: parseInt(formData.loyalty_points) || 0,
           total_visits: 0,
           total_spent: 0,

@@ -81,6 +81,8 @@ import {
 } from "@/components/ui/dialog.jsx";
 import { Input } from "@/components/ui/input.jsx";
 import { Label } from "@/components/ui/label.jsx";
+import { sumRevenue } from "@/lib/revenue";
+import EmployeeRanking from "@/components/EmployeeRanking.jsx";
 
 const COLORS = ["#ec4899", "#06b6d4", "#8b5cf6", "#f59e0b", "#10b981"];
 
@@ -236,7 +238,6 @@ export default function AdminDashboard() {
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [recentAppointments, setRecentAppointments] = useState([]);
-  const [topEmployees, setTopEmployees] = useState([]);
   const [subscriptionStatus, setSubscriptionStatus] = useState(null);
   const [tenantSlug, setTenantSlug] = useState(null);
   const [error, setError] = useState(null);
@@ -330,14 +331,8 @@ export default function AdminDashboard() {
       }
       const transactionsData = transactions || [];
 
-      const appointmentsRevenue =
-        appointmentsData.reduce((sum, a) => sum + (a.total_price || 0), 0) || 0;
-      const paidRevenue = transactionsData.reduce(
-        (sum, t) => sum + Number(t.total_after_discount || t.amount || 0),
-        0,
-      );
-      const totalRevenue =
-        transactionsData.length > 0 ? paidRevenue : appointmentsRevenue;
+      // CA = argent réellement encaissé (voir src/lib/revenue.js).
+      const totalRevenue = sumRevenue(transactionsData);
       const totalAppointments = appointmentsData.length;
       const completedAppointments =
         appointmentsData.filter((a) => a.status === "completed").length || 0;
@@ -428,58 +423,38 @@ export default function AdminDashboard() {
               .single();
             if (client) clientName = client.name;
           }
-          return { ...apt, client_name: clientName };
+          let serviceName = null;
+          if (apt.service_id) {
+            const { data: service } = await supabase
+              .from("services")
+              .select("name")
+              .eq("id", apt.service_id)
+              .single();
+            if (service) serviceName = service.name;
+          }
+          return { ...apt, client_name: clientName, service_name: serviceName };
         }),
       );
 
       console.log("📋 Recent appointments:", enrichedRecent.length);
 
-      // 7. Top employés
-      const topRated = [...employeesData]
-        .sort((a, b) => (b.average_rating || 0) - (a.average_rating || 0))
-        .slice(0, 5);
-      setTopEmployees(topRated);
+      // 7. Classement des employés : composant EmployeeRanking (calcul serveur).
 
-      // 8. Revenus par mois (caisse si disponible, sinon RDV terminés)
-      const revenueByMonth =
-        transactionsData.length > 0
-          ? transactionsData.reduce((acc, tx) => {
-              if (tx.transaction_date) {
-                try {
-                  const month = new Date(tx.transaction_date).toLocaleString(
-                    "fr-FR",
-                    { month: "short" },
-                  );
-                  acc[month] =
-                    (acc[month] || 0) +
-                    Number(tx.total_after_discount || tx.amount || 0);
-                } catch (e) {
-                  console.warn("Date invalide:", tx.transaction_date);
-                }
-              }
-              return acc;
-            }, {})
-          : appointmentsData.reduce((acc, apt) => {
-              if (
-                apt.status === "completed" &&
-                apt.total_price &&
-                apt.appointment_date
-              ) {
-                try {
-                  const month = new Date(apt.appointment_date).toLocaleString(
-                    "fr-FR",
-                    { month: "short" },
-                  );
-                  acc[month] = (acc[month] || 0) + apt.total_price;
-                } catch (e) {
-                  console.warn("Date invalide:", apt.appointment_date);
-                }
-              }
-              return acc;
-            }, {});
-      const chartData = Object.entries(revenueByMonth || {}).map(
-        ([name, revenue]) => ({ name, revenue }),
-      );
+      // 8. CA des 6 derniers mois, mois par mois (même règle que la caisse).
+      const now = new Date();
+      const chartData = Array.from({ length: 6 }, (_, i) => {
+        const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        const revenue = sumRevenue(
+          transactionsData.filter(
+            (tx) => String(tx.transaction_date || "").slice(0, 7) === key,
+          ),
+        );
+        return {
+          name: d.toLocaleString("fr-FR", { month: "short" }),
+          revenue,
+        };
+      });
 
       // 9. Répartition des services
       const serviceDistribution = appointmentsData.reduce((acc, apt) => {
@@ -745,62 +720,7 @@ export default function AdminDashboard() {
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-3 border-none shadow-md">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Star className="h-5 w-5 text-yellow-500" />
-              Meilleurs employés
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              {topEmployees.length > 0 ? (
-                topEmployees.map((employee) => (
-                  <div
-                    key={employee.id}
-                    className="flex items-center justify-between p-3 rounded-lg bg-muted/30"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                        <span className="text-sm font-bold">
-                          {employee.profile?.full_name?.charAt(0) || "E"}
-                        </span>
-                      </div>
-                      <div>
-                        <p className="font-medium">
-                          {employee.profile?.full_name || "Employé"}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Employé #{employee.employee_number}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="flex items-center gap-1">
-                        <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
-                        <span className="font-semibold">
-                          {employee.average_rating || 0}/5
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {employee.total_clients_served || 0} clients
-                      </p>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <p className="text-center text-muted-foreground py-8">
-                  Aucun employé pour le moment
-                </p>
-              )}
-              <Button variant="outline" asChild className="w-full mt-2">
-                <Link to="/admin/team">
-                  Gérer l'équipe <ChevronRight className="h-4 w-4 ml-1" />
-                </Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <EmployeeRanking compact />
       </div>
 
       {/* Derniers rendez-vous */}
@@ -841,7 +761,7 @@ export default function AdminDashboard() {
                         </div>
                       </td>
                       <td className="py-3">
-                        <div>{apt.service_type || "Service"}</div>
+                        <div>{apt.service_name || apt.service_type || "Service"}</div>
                         {apt.duration && (
                           <div className="text-xs text-muted-foreground">
                             {apt.duration} min
@@ -987,7 +907,7 @@ export default function AdminDashboard() {
         >
           <Link to="/admin/plannings">
             <Calendar className="h-6 w-6 group-hover:scale-110 transition-transform" />
-            <span>Plannings</span>
+            <span>Publications</span>
           </Link>
         </Button>
         <Button

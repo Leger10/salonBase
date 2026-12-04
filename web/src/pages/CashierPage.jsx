@@ -206,6 +206,8 @@ export default function CashierPage() {
     appointmentRevenue: 0,
     galleryRevenue: 0,
     ticketRevenue: 0,
+    giftCardRevenue: 0,
+    otherRevenue: 0,
     pendingOrdersCount: 0,
   });
 
@@ -469,6 +471,8 @@ export default function CashierPage() {
           appointmentRevenue: 0,
           galleryRevenue: 0,
           ticketRevenue: 0,
+          giftCardRevenue: 0,
+          otherRevenue: 0,
           pendingOrdersCount: 0,
         });
         setLoading(false);
@@ -579,6 +583,8 @@ export default function CashierPage() {
         appointmentRevenue: summary.appointmentRevenue,
         galleryRevenue: summary.galleryRevenue,
         ticketRevenue: summary.ticketRevenue,
+        giftCardRevenue: summary.giftCardRevenue ?? 0,
+        otherRevenue: summary.otherRevenue ?? 0,
         pendingOrdersCount: pending.length,
       });
 
@@ -1006,6 +1012,41 @@ export default function CashierPage() {
     }
   };
 
+  // ✅ Imprime UNIQUEMENT le reçu (format ticket de caisse 80 mm), dans une
+  //    fenêtre dédiée qui reprend les styles de l'application. window.print()
+  //    sur la page entière imprimait aussi le menu et les tableaux.
+  const printReceipt = () => {
+    const area = document.getElementById("receipt-print-area");
+    if (!area) return;
+    const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')]
+      .map((node) => node.outerHTML)
+      .join("\n");
+    const win = window.open("", "receipt", "width=420,height=640");
+    if (!win) {
+      toast.error("Autorisez les fenêtres pop-up pour imprimer le reçu.");
+      return;
+    }
+    win.document.open();
+    win.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8">
+      <title>Reçu ${currentTransaction?.receipt_number || ""}</title>${styles}
+      <style>
+        @page { size: 80mm auto; margin: 4mm; }
+        html, body { background: #fff !important; color: #000 !important; }
+        body { width: 72mm; margin: 0 auto; font-size: 12px; }
+        * { box-shadow: none !important; }
+        .dark, .dark * { color: #000 !important; background: transparent !important; }
+      </style></head><body>${area.innerHTML}</body></html>`);
+    win.document.close();
+    const go = () => {
+      win.focus();
+      win.print();
+      win.close();
+    };
+    // Laisse le temps aux feuilles de style de se charger avant d'imprimer.
+    if (win.document.readyState === "complete") setTimeout(go, 400);
+    else win.addEventListener("load", () => setTimeout(go, 200));
+  };
+
   // ✅ Fonction pour formater le numéro de reçu (4 chiffres)
   const formatReceiptNumber = (receiptNumber) => {
     if (!receiptNumber) return 'RCP-0001';
@@ -1408,7 +1449,7 @@ export default function CashierPage() {
       </div>
 
       {/* Statistiques */}
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-8 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <Card className="border-none shadow-sm bg-gradient-to-br from-green-50 to-green-100/50 dark:from-green-950/30 dark:to-green-900/20">
           <CardContent className="p-4">
             <p className="text-sm text-muted-foreground">Recettes du jour</p>
@@ -1451,6 +1492,20 @@ export default function CashierPage() {
             <p className="text-xl font-bold text-cyan-600 dark:text-cyan-400">{formatAmount(stats.ticketRevenue)}</p>
           </CardContent>
         </Card>
+        <Card className="border-none shadow-sm bg-gradient-to-br from-rose-50 to-rose-100/50 dark:from-rose-950/30 dark:to-rose-900/20">
+          <CardContent className="p-4">
+            <p className="text-sm text-muted-foreground">Cartes cadeaux</p>
+            <p className="text-xl font-bold text-rose-600 dark:text-rose-400">{formatAmount(stats.giftCardRevenue)}</p>
+          </CardContent>
+        </Card>
+        {stats.otherRevenue > 0 && (
+          <Card className="border-none shadow-sm bg-gradient-to-br from-slate-50 to-slate-100/50 dark:from-slate-950/30 dark:to-slate-900/20">
+            <CardContent className="p-4">
+              <p className="text-sm text-muted-foreground">Autres encaissements</p>
+              <p className="text-xl font-bold text-slate-600 dark:text-slate-300">{formatAmount(stats.otherRevenue)}</p>
+            </CardContent>
+          </Card>
+        )}
         <Card className="border-none shadow-sm bg-gradient-to-br from-yellow-50 to-yellow-100/50 dark:from-yellow-950/30 dark:to-yellow-900/20">
           <CardContent className="p-4">
             <p className="text-sm text-muted-foreground">En attente</p>
@@ -2333,19 +2388,22 @@ export default function CashierPage() {
                     className="pl-9 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
                   />
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setProductSaleModal(false);
-                    window.location.href = '/admin/products';
-                  }}
-                  className="dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
-                >
-                  <Package className="h-4 w-4 mr-1" />
-                  Gérer produits
-                </Button>
+                {/* La caissière (employée) n'a pas accès à la gestion des produits. */}
+                {["admin", "super_admin"].includes(currentUser?.profile?.role) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setProductSaleModal(false);
+                      window.location.href = '/admin/products';
+                    }}
+                    className="dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                  >
+                    <Package className="h-4 w-4 mr-1" />
+                    Gérer produits
+                  </Button>
+                )}
               </div>
 
               {/* Liste des produits */}
@@ -2714,6 +2772,7 @@ export default function CashierPage() {
           
           {currentTransaction && (
             <div className="space-y-4">
+              <div id="receipt-print-area">
               {(() => {
                 const clientInfo = getClientInfo(currentTransaction);
                 const isProductSale = currentTransaction.transaction_type === "product_sale";
@@ -2943,12 +3002,13 @@ export default function CashierPage() {
                   </div>
                 );
               })()}
+              </div>
 
               {/* Actions */}
               <div className="flex flex-col gap-2">
                 <Button 
                   className="w-full gap-2 bg-primary hover:bg-primary/90 text-white"
-                  onClick={() => window.print()}
+                  onClick={printReceipt}
                 >
                   <Printer className="h-4 w-4" /> Imprimer le reçu
                 </Button>

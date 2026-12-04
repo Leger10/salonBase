@@ -21,7 +21,8 @@ import {
   SelectValue,
 } from "@/components/ui/select.jsx";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, Save, Plus, X, AlertCircle } from "lucide-react";
+import { ArrowLeft, Loader2, Save, Plus, X, AlertCircle, Upload } from "lucide-react";
+import { validateFile } from "@/utils/uploadLimits.js";
 import { Badge } from "@/components/ui/badge.jsx";
 import {
   Alert,
@@ -56,6 +57,35 @@ export default function AdminProductFormPage() {
   const [customCategory, setCustomCategory] = useState("");
   const [showCustomCategory, setShowCustomCategory] = useState(false);
   const [customCategories, setCustomCategories] = useState([]);
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  // Photo du produit depuis l'appareil : elle s'affiche dans la boutique et
+  // sur l'écran public du salon.
+  const handleImageFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const check = validateFile(file, "image");
+    if (!check.ok) {
+      toast.error(check.message);
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+      const path = `products/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await supabase.storage.from("products").upload(path, file, { upsert: false });
+      if (error) throw error;
+      const { data } = supabase.storage.from("products").getPublicUrl(path);
+      setFormData((prev) => ({ ...prev, image_url: data.publicUrl }));
+      toast.success("Photo ajoutée");
+    } catch (err) {
+      console.error("Upload image produit:", err);
+      toast.error("Impossible d'envoyer la photo");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
   
   const [formData, setFormData] = useState({
     name: "",
@@ -510,7 +540,31 @@ export default function AdminProductFormPage() {
               </div>
 
               <div className="space-y-2">
-                <Label>Image URL</Label>
+                <Label>Photo du produit</Label>
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={uploadingImage} asChild>
+                    <label className="cursor-pointer">
+                      {uploadingImage ? (
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4 mr-2" />
+                      )}
+                      {uploadingImage ? "Envoi…" : "Choisir une photo"}
+                      <input type="file" accept="image/*" className="hidden" onChange={handleImageFile} />
+                    </label>
+                  </Button>
+                  {formData.image_url && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setFormData({ ...formData, image_url: "" })}
+                    >
+                      Retirer
+                    </Button>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">Ou collez l'adresse d'une image :</p>
                 <Input
                   value={formData.image_url}
                   onChange={(e) =>

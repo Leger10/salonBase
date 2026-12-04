@@ -49,6 +49,21 @@ export default function AppointmentModal({
   const [notes, setNotes] = useState("");
 
   const tenantId = currentUser?.profile?.tenant_id;
+  // L'heure de fin suit la durée du service tant que l'admin ne la saisit pas.
+  const [endTimeTouched, setEndTimeTouched] = useState(false);
+
+  const addMinutes = (hhmm, minutes) => {
+    const [h, m] = String(hhmm || "").split(":").map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return "";
+    const total = (h * 60 + m + Number(minutes || 0)) % (24 * 60);
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  };
+
+  useEffect(() => {
+    if (endTimeTouched || !startTime) return;
+    const service = services.find((s) => s.id === serviceId);
+    if (service) setEndTime(addMinutes(startTime, service.duration || 30));
+  }, [startTime, serviceId, services, endTimeTouched]);
 
   // Charger les services et clients
   useEffect(() => {
@@ -105,6 +120,7 @@ export default function AppointmentModal({
     setAppointmentDate("");
     setStartTime("");
     setEndTime("");
+    setEndTimeTouched(false);
     setStatus("pending");
     setNotes("");
   };
@@ -116,9 +132,11 @@ export default function AppointmentModal({
     setClientEmail(appt.client_email || "");
     setServiceId(appt.service_id || "");
     setEmployeeId(appt.employee_id || "");
-    setAppointmentDate(appt.appointment_date || "");
-    setStartTime(appt.start_time || "");
-    setEndTime(appt.end_time || "");
+    // Les champs date/heure attendent « AAAA-MM-JJ » et « HH:MM ».
+    setAppointmentDate(String(appt.appointment_date || "").slice(0, 10));
+    setStartTime(String(appt.start_time || "").slice(0, 5));
+    setEndTime(String(appt.end_time || "").slice(0, 5));
+    setEndTimeTouched(Boolean(appt.end_time));
     setStatus(appt.status || "pending");
     setNotes(appt.notes || "");
   };
@@ -165,6 +183,7 @@ export default function AppointmentModal({
         finalClientId = newClient.id;
       }
 
+      const service = services.find((s) => s.id === serviceId);
       const appointmentData = {
         tenant_id: tenantId,
         client_id: finalClientId,
@@ -172,7 +191,8 @@ export default function AppointmentModal({
         employee_id: employeeId || null,
         appointment_date: appointmentDate,
         start_time: startTime,
-        end_time: endTime,
+        end_time: endTime || addMinutes(startTime, service?.duration || 30),
+        total_price: service?.price ?? null,
         status: status,
         notes: notes || null,
         client_name: clientName.trim(),
@@ -188,6 +208,13 @@ export default function AppointmentModal({
           .eq("id", appointment.id);
         error = updateError;
       } else {
+        // Numéro de réservation du jour (#01, #02…), comme la réservation en ligne.
+        const { count } = await supabase
+          .from("appointments")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", tenantId)
+          .eq("appointment_date", appointmentDate);
+        appointmentData.booking_number = String((count || 0) + 1).padStart(2, "0");
         const { error: insertError } = await supabase
           .from("appointments")
           .insert([appointmentData]);
@@ -385,7 +412,10 @@ export default function AppointmentModal({
                   id="endTime"
                   type="time"
                   value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
+                  onChange={(e) => {
+                    setEndTimeTouched(true);
+                    setEndTime(e.target.value);
+                  }}
                 />
               </div>
             </div>

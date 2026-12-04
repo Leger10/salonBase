@@ -106,7 +106,7 @@ export default function ClientProfilePage() {
             birthday: formData.birthday || null,
             allergies: formData.allergies,
             notes: formData.notes,
-            updated_at: new Date().toISOString()
+            // pas d'updated_at : la table clients n'a pas cette colonne
           })
           .eq('id', clientData.id);
 

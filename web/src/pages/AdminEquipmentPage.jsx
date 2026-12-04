@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
 import { supabase } from '@/lib/supabase';
-import DashboardLayout from "@/layouts/DashboardLayout.jsx";
 import {
   Card,
   CardContent,
@@ -69,17 +68,17 @@ export default function AdminEquipmentPage() {
 
   if (loading) {
     return (
-      <DashboardLayout>
+      <>
         <div className="p-8 space-y-4">
           <Skeleton className="h-8 w-48" />
           <Skeleton className="h-96 w-full rounded-xl" />
         </div>
-      </DashboardLayout>
+      </>
     );
   }
 
   return (
-    <DashboardLayout>
+    <>
       <div className="p-8 space-y-6">
         <div className="flex justify-between items-center">
           <div>
@@ -155,6 +154,6 @@ export default function AdminEquipmentPage() {
           </CardContent>
         </Card>
       </div>
-    </DashboardLayout>
+    </>
   );
 }

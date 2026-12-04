@@ -5,6 +5,7 @@
 // et un téléphone). On regroupe donc l'activité par `client_id` quand il est
 // renseigné, sinon par téléphone / email normalisés.
 import { supabase } from '@/lib/supabase';
+import { isRevenueTx, txNetAmount } from '@/lib/revenue';
 
 /** Ne garde que les chiffres, et les 9 derniers pour ignorer les indicatifs. */
 export function normalizePhone(phone) {
@@ -73,10 +74,9 @@ export function aggregateClientActivity(clients, activity = {}) {
     if (!id) continue;
     const stats = getStats(id);
     stats.appointments += 1;
-    if (appt.status === "completed") {
-      stats.completedAppointments += 1;
-      stats.revenue += Number(appt.total_price || 0);
-    }
+    // Le CA vient uniquement des encaissements (voir plus bas) : compter aussi
+    // le prix du RDV ferait payer deux fois la même prestation.
+    if (appt.status === "completed") stats.completedAppointments += 1;
     const date = appt.appointment_date || appt.created_at;
     if (date) stats.activityDates.push(date);
   }
@@ -86,10 +86,7 @@ export function aggregateClientActivity(clients, activity = {}) {
     if (!id) continue;
     const stats = getStats(id);
     stats.tickets += 1;
-    if (ticket.status === "served" || ticket.status === "completed") {
-      stats.completedTickets += 1;
-      stats.revenue += Number(ticket.service_price || 0);
-    }
+    if (["served", "completed", "archived"].includes(ticket.status)) stats.completedTickets += 1;
     const date = ticket.date || ticket.created_at;
     if (date) stats.activityDates.push(date);
   }
@@ -99,7 +96,7 @@ export function aggregateClientActivity(clients, activity = {}) {
     if (!id) continue;
     const stats = getStats(id);
     stats.transactions += 1;
-    if (tx.status === "completed") stats.revenue += Number(tx.amount || 0);
+    if (isRevenueTx(tx)) stats.revenue += txNetAmount(tx);
     const date = tx.transaction_date || tx.created_at;
     if (date) stats.activityDates.push(date);
   }

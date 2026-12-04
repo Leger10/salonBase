@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge.jsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table.jsx";
 import { Skeleton } from "@/components/ui/skeleton.jsx";
 import { toast } from "sonner";
-import { format, differenceInCalendarDays } from "date-fns";
+import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import {
   Mail,
@@ -34,6 +34,8 @@ import {
 } from "lucide-react";
 import { supabase } from '@/lib/supabase';
 import { useAuth } from "@/contexts/AuthContext";
+import { aggregateClientActivity } from "@/lib/clientActivity";
+import { isActiveClient } from "@/lib/loyalty";
 
 const RECIPIENTS = [
   { value: "all_clients", label: "Tous les clients" },
@@ -112,7 +114,7 @@ export default function MarketingPage() {
 
     setLoading(true);
     try {
-      const [campaignRes, clientsRes] = await Promise.all([
+      const [campaignRes, clientsRes, apptRes, ticketRes, txRes] = await Promise.all([
         supabase
           .from("marketing_campaigns")
           .select("*")
@@ -123,13 +125,41 @@ export default function MarketingPage() {
           .select("id, name, email, phone, total_visits, last_visit, created_at")
           .eq("tenant_id", tenantId)
           .order("created_at", { ascending: false }),
+        // Activité réelle (même calcul que /admin/clients) pour savoir qui est
+        // actif ou inactif : last_visit n'est pas toujours tenu à jour.
+        supabase
+          .from("appointments")
+          .select("id, client_id, client_email, client_phone, status, appointment_date, created_at")
+          .eq("tenant_id", tenantId),
+        supabase
+          .from("tickets")
+          .select("id, client_id, client_email, client_phone, status, date, created_at")
+          .eq("tenant_id", tenantId),
+        supabase
+          .from("transactions")
+          .select("id, client_id, customer_id, customer_phone, amount, total_after_discount, status, transaction_date, created_at")
+          .eq("tenant_id", tenantId),
       ]);
 
       if (campaignRes.error) throw campaignRes.error;
       if (clientsRes.error) throw clientsRes.error;
 
       setCampaigns(campaignRes.data || []);
-      setClients(clientsRes.data || []);
+      const rawClients = clientsRes.data || [];
+      const activity = aggregateClientActivity(rawClients, {
+        appointments: apptRes.data || [],
+        tickets: ticketRes.data || [],
+        transactions: txRes.data || [],
+      });
+      setClients(
+        rawClients.map((c) => {
+          const lastActivity = activity.get(c.id)?.lastVisit || null;
+          const last = [lastActivity, c.last_visit]
+            .filter(Boolean)
+            .sort((a, b) => new Date(b) - new Date(a))[0] || null;
+          return { ...c, last_visit: last };
+        }),
+      );
     } catch (err) {
       console.error("Error fetching marketing data:", err);
       toast.error("Erreur de chargement des campagnes");
@@ -142,10 +172,8 @@ export default function MarketingPage() {
     fetchAll();
   }, [tenantId]);
 
-  const isInactive = (client) => {
-    if (!client.last_visit) return true;
-    return differenceInCalendarDays(new Date(), new Date(client.last_visit)) > 90;
-  };
+  // Même règle que la page Clients (src/lib/loyalty.js).
+  const isInactive = (client) => !isActiveClient(client.last_visit);
 
   const recipientsFor = (type) => {
     if (type === "active_clients")

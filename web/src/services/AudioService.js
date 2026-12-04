@@ -185,6 +185,34 @@ class AudioService {
     return utterance;
   }
 
+  // ✅ Annonce découpée en morceaux. Un numéro en fin de phrase est lu seul et
+  //    plus lentement : sinon la voix (Microsoft Hortense notamment) avale le
+  //    « un » final de « place numéro 1 ». La pause entre deux utterances
+  //    (~1 s avec les voix Windows) détache le numéro ; on limite donc le
+  //    nombre de morceaux pour que l'annonce reste fluide.
+  buildTicketParts(ticketNumber, employeeNumber) {
+    const num = (n) => ({ text: String(n), rate: 0.7 });
+    return [
+      { text: `Le ticket numéro ${ticketNumber}, est appelé à la place numéro` }, num(employeeNumber),
+      { text: 'Merci de vous présenter à la place numéro' }, num(employeeNumber),
+    ];
+  }
+
+  // ✅ Met tous les morceaux en file ; la promesse se résout à la fin du dernier.
+  speakParts(parts) {
+    return new Promise((resolve) => {
+      parts.forEach((part, i) => {
+        const u = this.buildUtterance(part.text);
+        if (part.rate) u.rate = part.rate;
+        if (i === parts.length - 1) {
+          u.onend = () => resolve();
+          u.onerror = () => resolve();
+        }
+        this.synth.speak(u);
+      });
+    });
+  }
+
   // ✅ Announce avec démarrage de la voix PENDANT le bip (masque l'init du moteur TTS)
   async announceTicket(ticketNumber, employeeNumber) {
     try {
@@ -196,20 +224,13 @@ class AudioService {
         await this.preloadNotification();
       }
 
-      const message = `Le ticket numéro ${ticketNumber} est appelé à la place numéro ${employeeNumber}. Merci de vous présenter à la place ${employeeNumber}`;
-
-      // ✅ Préparer l'utterance
-      const utterance = this.buildUtterance(message);
+      const parts = this.buildTicketParts(ticketNumber, employeeNumber);
 
       // ✅ Lancer speak() IMMÉDIATEMENT : le moteur TTS s'initialise
       //    pendant que le bip joue → la voix démarre sans délai perceptible.
       //    ⚠️ NE PAS appeler this.synth.cancel() ici : cancel() force un reset
       //    asynchrone du moteur qui ajoute 200-500 ms de latence.
-      const speakPromise = new Promise((resolve) => {
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
-        this.synth.speak(utterance);
-      });
+      const speakPromise = this.speakParts(parts);
 
       // ✅ Jouer la notification en parallèle (elle démarre quasi instantanément
       //    car le buffer est préchargé)
@@ -236,15 +257,8 @@ class AudioService {
       await this.playNotification();
 
       // 2. Annonce vocale
-      const message = `Le ticket numéro ${ticketNumber} est appelé à la place numéro ${employeeNumber}. Merci de vous présenter à la place ${employeeNumber}`;
-      const utterance = this.buildUtterance(message);
-
       // ⚠️ Pas de cancel() ici → évite la latence de reset du moteur
-      return new Promise((resolve) => {
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
-        this.synth.speak(utterance);
-      });
+      return this.speakParts(this.buildTicketParts(ticketNumber, employeeNumber));
     } catch (error) {
       console.error('Erreur d\'annonce vocale:', error);
     }

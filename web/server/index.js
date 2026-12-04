@@ -20,7 +20,8 @@ import { HttpError, requireAuth, requireRole, resolveTenant, tenantWhere, getSes
 import { profileDto, tenantDto } from './dto.js';
 import { runQuery } from './data.js';
 import { assertSubscriptionActive, getSubscriptionEntitlement, isTenantPubliclyVisible } from './subscription-entitlement.js';
-import { getEmployeeClientStats } from './employee-stats.js';
+import { getEmployeeClientStats, getEmployeeRanking } from './employee-stats.js';
+import { awardSafely, backfillTenant } from './loyalty.js';
 import { getPartnershipReport } from './partnership.js';
 import {
   DEFAULT_RESET_PASSWORD,
@@ -756,11 +757,27 @@ app.patch(
   })
 );
 
+/**
+ * La caisse est ouverte a l'admin et aux employes marques « caissier »
+ * (case « Caissier » de la fiche employe). Les autres employes n'y ont pas acces.
+ */
+async function requireCashierAccess(ctx) {
+  if (ctx.role === 'super_admin' || ctx.role === 'admin') return ctx;
+  if (ctx.role === 'employee' && ctx.tenantId) {
+    const employee = await prisma.employee.findFirst({
+      where: { tenantId: ctx.tenantId, profileId: ctx.user.id, archivedAt: null },
+      select: { isCashier: true, isActive: true },
+    });
+    if (employee?.isCashier && employee.isActive !== false) return ctx;
+  }
+  throw new HttpError(403, 'CASHIER_ONLY', 'Acces reserve a la caisse.');
+}
+
 app.get(
   '/api/admin/cashier/summary',
   wrap(async (req, res) => {
     const ctx = await requireAuth(req);
-    requireRole(ctx, 'admin');
+    await requireCashierAccess(ctx);
     if (!ctx.tenantId) {
       throw new HttpError(403, 'TENANT_REQUIRED', 'Un etablissement est requis.');
     }
@@ -783,34 +800,37 @@ app.get(
       throw new HttpError(400, 'INVALID_DATE_RANGE', 'Periode de caisse invalide.');
     }
 
+    // Meme regle que src/lib/revenue.js : CA = transactions completed de
+    // montant positif, montant net apres remise. Les categories sont
+    // exclusives (CASE evalue dans l'ordre) : leur somme vaut toujours le total.
     const [rows] = await prisma.$queryRaw`
       SELECT
-        COALESCE(SUM(CASE
-          WHEN transaction_date >= ${todayStart} AND transaction_date < ${tomorrowStart}
-          THEN CASE WHEN total_after_discount IS NULL OR total_after_discount = 0
-            THEN amount ELSE total_after_discount END
-          ELSE 0
-        END), 0) AS todayRevenue,
+        COALESCE(SUM(CASE WHEN transaction_date >= ${todayStart} AND transaction_date < ${tomorrowStart} THEN net ELSE 0 END), 0) AS todayRevenue,
         COUNT(CASE WHEN transaction_date >= ${monthStart} THEN 1 END) AS monthlyTransactions,
-        COALESCE(SUM(CASE
-          WHEN total_after_discount IS NULL OR total_after_discount = 0
-            THEN amount ELSE total_after_discount END
-        ), 0) AS totalRevenue,
+        COALESCE(SUM(net), 0) AS totalRevenue,
         COUNT(*) AS completedTransactions,
-        COALESCE(SUM(CASE WHEN transaction_type = 'product_sale' OR source = 'cashier_sale'
-          THEN CASE WHEN total_after_discount IS NULL OR total_after_discount = 0
-            THEN amount ELSE total_after_discount END ELSE 0 END), 0) AS productRevenue,
-        COALESCE(SUM(CASE WHEN transaction_type = 'appointment' OR source = 'cashier_appointment'
-          THEN CASE WHEN total_after_discount IS NULL OR total_after_discount = 0
-            THEN amount ELSE total_after_discount END ELSE 0 END), 0) AS appointmentRevenue,
-        COALESCE(SUM(CASE WHEN source = 'gallery_order'
-          THEN CASE WHEN total_after_discount IS NULL OR total_after_discount = 0
-            THEN amount ELSE total_after_discount END ELSE 0 END), 0) AS galleryRevenue,
-        COALESCE(SUM(CASE WHEN transaction_type = 'ticket_payment' OR source = 'ticket_completed'
-          THEN CASE WHEN total_after_discount IS NULL OR total_after_discount = 0
-            THEN amount ELSE total_after_discount END ELSE 0 END), 0) AS ticketRevenue
-      FROM transactions
-      WHERE tenant_id = ${ctx.tenantId} AND status = 'completed' AND amount > 0
+        COALESCE(SUM(CASE WHEN category = 'tickets' THEN net ELSE 0 END), 0) AS ticketRevenue,
+        COALESCE(SUM(CASE WHEN category = 'gift_cards' THEN net ELSE 0 END), 0) AS giftCardRevenue,
+        COALESCE(SUM(CASE WHEN category = 'orders' THEN net ELSE 0 END), 0) AS galleryRevenue,
+        COALESCE(SUM(CASE WHEN category = 'products' THEN net ELSE 0 END), 0) AS productRevenue,
+        COALESCE(SUM(CASE WHEN category = 'appointments' THEN net ELSE 0 END), 0) AS appointmentRevenue,
+        COALESCE(SUM(CASE WHEN category = 'other' THEN net ELSE 0 END), 0) AS otherRevenue
+      FROM (
+        SELECT
+          transaction_date,
+          CASE WHEN total_after_discount IS NULL OR total_after_discount <= 0
+            THEN amount ELSE total_after_discount END AS net,
+          CASE
+            WHEN transaction_type = 'ticket_payment' OR source IN ('ticket_completed', 'ticket_archived') THEN 'tickets'
+            WHEN transaction_type = 'gift_card' THEN 'gift_cards'
+            WHEN source = 'gallery_order' THEN 'orders'
+            WHEN transaction_type = 'product_sale' OR source = 'cashier_sale' THEN 'products'
+            WHEN transaction_type = 'appointment' OR source = 'cashier_appointment' THEN 'appointments'
+            ELSE 'other'
+          END AS category
+        FROM transactions
+        WHERE tenant_id = ${ctx.tenantId} AND status = 'completed' AND amount > 0
+      ) t
     `;
 
     const revenue = Number(rows.totalRevenue);
@@ -824,6 +844,8 @@ app.get(
       appointmentRevenue: Number(rows.appointmentRevenue),
       galleryRevenue: Number(rows.galleryRevenue),
       ticketRevenue: Number(rows.ticketRevenue),
+      giftCardRevenue: Number(rows.giftCardRevenue),
+      otherRevenue: Number(rows.otherRevenue),
     });
   })
 );
@@ -832,7 +854,7 @@ app.post(
   '/api/admin/tickets/:id/payment',
   wrap(async (req, res) => {
     const ctx = await requireAuth(req);
-    requireRole(ctx, 'admin');
+    await requireCashierAccess(ctx);
     await assertSubscriptionActive(ctx);
     if (!ctx.tenantId) {
       throw new HttpError(403, 'TENANT_REQUIRED', 'Un etablissement est requis.');
@@ -937,6 +959,8 @@ app.post(
     });
 
     const transaction = result.transaction;
+    // Fidelite : credite le client de ce ticket (sans effet si deja fait).
+    if (!result.alreadyPaid) await awardSafely([transaction.id]);
     const amountPaid = Number(transaction.amount);
     res.json({
       already_paid: result.alreadyPaid,
@@ -960,6 +984,38 @@ app.post(
         notes: transaction.notes,
       },
     });
+  })
+);
+
+// --- Classement des employes ------------------------------------------------
+// ?from=YYYY-MM-DD&to=YYYY-MM-DD (to exclu). Sans dates : tout l'historique.
+app.get(
+  '/api/admin/employees/ranking',
+  wrap(async (req, res) => {
+    const ctx = await requireAuth(req);
+    requireRole(ctx, 'admin');
+    if (!ctx.tenantId) throw new HttpError(403, 'TENANT_REQUIRED', 'Un etablissement est requis.');
+    const parse = (value) => {
+      if (!value) return null;
+      const date = new Date(String(value));
+      if (Number.isNaN(date.getTime())) throw new HttpError(400, 'INVALID_DATE', 'Date invalide.');
+      return date;
+    };
+    res.json(await getEmployeeRanking(ctx, { from: parse(req.query.from), to: parse(req.query.to) }));
+  })
+);
+
+// --- Fidelite : points de l'historique ---------------------------------------
+// Les nouveaux encaissements creditent les points automatiquement. Ce bouton
+// rattrape les encaissements anterieurs (chaque transaction ne compte qu'une fois).
+app.post(
+  '/api/admin/loyalty/backfill',
+  wrap(async (req, res) => {
+    const ctx = await requireAuth(req);
+    requireRole(ctx, 'admin');
+    if (!ctx.tenantId) throw new HttpError(403, 'TENANT_REQUIRED', 'Un etablissement est requis.');
+    await assertSubscriptionActive(ctx);
+    res.json(await backfillTenant(ctx.tenantId));
   })
 );
 
