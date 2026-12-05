@@ -586,6 +586,10 @@ export default function PublicDisplayPage() {
   const [showAnnouncement, setShowAnnouncement] = useState(false);
   const [announcementTicket, setAnnouncementTicket] = useState(null);
   const [announcementEmployee, setAnnouncementEmployee] = useState(null);
+  // Pubs du super admin, et source choisie par le salon pour son écran :
+  // "salon" (ses produits et vidéos) ou "system" (pubs de la plateforme).
+  const [systemAds, setSystemAds] = useState([]);
+  const [adSource, setAdSource] = useState('salon');
 
   // Récupérer les infos du tenant
   useEffect(() => {
@@ -598,12 +602,13 @@ export default function PublicDisplayPage() {
           try {
             const { data, error } = await supabase
               .from('tenants')
-              .select('id, name, logo_url, address, phone, email')
+              .select('id, name, logo_url, address, phone, email, display_ad_source')
               .eq('id', tenantParam)
               .single();
             if (!error && data) {
               setTenantInfo(data);
               setTenantId(data.id);
+              setAdSource(data.display_ad_source === 'system' ? 'system' : 'salon');
             }
           } catch (e) {
             console.error('Error fetching tenant:', e);
@@ -616,13 +621,14 @@ export default function PublicDisplayPage() {
       try {
         const { data, error } = await supabase
           .from('tenants')
-          .select('id, name, logo_url, address, phone, email')
+          .select('id, name, logo_url, address, phone, email, display_ad_source')
           .eq('id', id)
           .single();
         
         if (!error && data) {
           setTenantInfo(data);
           setTenantId(data.id);
+          setAdSource(data.display_ad_source === 'system' ? 'system' : 'salon');
         }
       } catch (error) {
         console.error('Error fetching tenant info:', error);
@@ -691,6 +697,44 @@ export default function PublicDisplayPage() {
     }
   }, [tenantId, currentUser]);
 
+  // Pubs système (super admin), lisibles sans connexion
+  const fetchSystemAds = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('system_ads')
+        .select('id, title, description, media_url, media_type, display_order')
+        .eq('is_active', true)
+        .order('display_order', { ascending: true })
+        .order('created_at', { ascending: false });
+      if (!error && data) {
+        setSystemAds((prev) => (sameJson(prev, data) ? prev : data));
+      }
+    } catch (error) {
+      console.error('Error fetching system ads:', error);
+    }
+  }, []);
+
+  // Le salon peut basculer pub système / pub salon à tout moment : la télé
+  // relit ce choix régulièrement, sans devoir être rechargée.
+  const fetchAdSource = useCallback(async () => {
+    if (!tenantId) return;
+    try {
+      const { data, error } = await supabase
+        .from('tenants')
+        .select('id, display_ad_source')
+        .eq('id', tenantId)
+        .single();
+      if (!error && data) {
+        setAdSource(data.display_ad_source === 'system' ? 'system' : 'salon');
+      }
+    } catch (error) {
+      console.error('Error fetching ad source:', error);
+    }
+  }, [tenantId]);
+
+  // Sans salon (grand public) ou salon en « pub système » : pubs du super admin
+  const showSystemAds = !tenantId || adSource === 'system';
+
   // Vérifier si c'est une vidéo
   const isVideoPublication = (pub) => {
     return pub.video_url || 
@@ -707,6 +751,29 @@ export default function PublicDisplayPage() {
 
   // Fusionner produits et publications pour le diaporama
   const buildDisplayItems = useCallback(() => {
+    if (showSystemAds) {
+      // Pubs système : dans l'ordre choisi par le super admin, sans mélange
+      const ads = systemAds.map((ad) => {
+        const isVideo = ad.media_type === 'video';
+        return {
+          type: 'publication',
+          id: `system-${ad.id}`,
+          title: ad.title,
+          description: ad.description,
+          image_url: isVideo ? null : ad.media_url,
+          video_url: isVideo ? ad.media_url : null,
+          pub_type: 'ad',
+          is_highlighted: false,
+          is_video: isVideo,
+          video_src: isVideo ? ad.media_url : null,
+          data: ad,
+        };
+      });
+      setDisplayItems((prev) => (sameJson(prev, ads) ? prev : ads));
+      setCurrentSlide((prev) => (prev < ads.length ? prev : 0));
+      return;
+    }
+
     const items = [];
     
     products.forEach(product => {
@@ -757,7 +824,7 @@ export default function PublicDisplayPage() {
     if (finalItems.length > 0) {
       setCurrentSlide(0);
     }
-  }, [products, publications]);
+  }, [products, publications, showSystemAds, systemAds]);
 
   // Récupérer le ticket appelé avec l'employé
   const fetchCalledTicket = useCallback(async () => {
@@ -830,10 +897,20 @@ export default function PublicDisplayPage() {
 
   // Construire les items du diaporama
   useEffect(() => {
-    if (products.length > 0 || publications.length > 0) {
+    if (showSystemAds || products.length > 0 || publications.length > 0) {
       buildDisplayItems();
+    } else {
+      setDisplayItems([]);
     }
-  }, [products, publications, buildDisplayItems]);
+  }, [products, publications, showSystemAds, buildDisplayItems]);
+
+  // Pubs système : chargées au départ puis relues chaque minute (nouvelles
+  // vidéos du super admin visibles sur toutes les télés sans recharger).
+  useEffect(() => {
+    fetchSystemAds();
+    const timer = setInterval(fetchSystemAds, 60000);
+    return () => clearInterval(timer);
+  }, [fetchSystemAds]);
 
   // Rafraîchissement automatique : l'API n'envoie pas d'événements temps réel,
   // l'écran relit donc les tickets toutes les 4 s, et les produits et
@@ -845,11 +922,14 @@ export default function PublicDisplayPage() {
       fetchProducts();
       fetchPublications();
     }, 60000);
+    // Choix pub système / pub salon relu toutes les 15 s
+    const sourceTimer = setInterval(fetchAdSource, 15000);
     return () => {
       clearInterval(ticketsTimer);
       clearInterval(contentTimer);
+      clearInterval(sourceTimer);
     };
-  }, [tenantId, fetchCalledTicket, fetchProducts, fetchPublications]);
+  }, [tenantId, fetchCalledTicket, fetchProducts, fetchPublications, fetchAdSource]);
 
   // Souscription aux changements en temps réel
   useEffect(() => {
@@ -1180,7 +1260,7 @@ export default function PublicDisplayPage() {
 
             {/* Contenu principal : 2 colonnes */}
             <div className="flex-1 min-h-0 w-full px-1 sm:px-4 py-2 sm:py-3">
-              <div className="grid grid-cols-1 grid-rows-[3fr_2fr] lg:grid-cols-[3fr_2fr] lg:grid-rows-1 gap-2 sm:gap-4 h-full">
+              <div className={`grid gap-2 sm:gap-4 h-full ${tenantId ? 'grid-cols-1 grid-rows-[3fr_2fr] lg:grid-cols-[3fr_2fr] lg:grid-rows-1' : 'grid-cols-1 grid-rows-1'}`}>
 
                 {/* Colonne de gauche : Diaporama */}
                 <div className="relative min-h-0 flex flex-col bg-white rounded-xl sm:rounded-2xl shadow-2xl overflow-hidden border border-pink-100">
@@ -1232,12 +1312,17 @@ export default function PublicDisplayPage() {
                     <div className="h-full flex flex-col items-center justify-center p-4 sm:p-8 text-gray-400">
                       <Package className="h-8 w-8 sm:h-16 sm:w-16 mb-2 sm:mb-4 opacity-30" />
                       <p className="text-sm sm:text-lg">Aucun contenu disponible</p>
-                      <p className="text-[10px] sm:text-sm">Les produits et publications apparaîtront ici</p>
+                      <p className="text-[10px] sm:text-sm">
+                        {showSystemAds
+                          ? 'Les publicités BeautyFlow apparaîtront ici'
+                          : 'Les produits et publications apparaîtront ici'}
+                      </p>
                     </div>
                   )}
                 </div>
 
-                {/* Colonne de droite : TICKET N° */}
+                {/* Colonne de droite : TICKET N° (seulement pour l'écran d'un salon) */}
+                {tenantId && (
                 <div className="relative min-h-0 flex flex-col bg-gradient-to-br from-gray-50 to-white rounded-xl sm:rounded-2xl shadow-2xl overflow-hidden border-2 border-purple-200">
                   <div className="absolute inset-0 overflow-hidden pointer-events-none">
                     <div className="absolute inset-0 bg-gradient-to-b from-transparent via-white/10 to-transparent" 
@@ -1328,6 +1413,7 @@ export default function PublicDisplayPage() {
                     )}
                   </div>
                 </div>
+                )}
               </div>
             </div>
           </div>

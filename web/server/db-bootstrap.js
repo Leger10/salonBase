@@ -217,6 +217,7 @@ const COLUMNS = {
   tenants: {
     parent_tenant_id: 'CHAR(36) NULL',
     referred_by_influencer_id: 'CHAR(36) NULL',
+    display_ad_source: "VARCHAR(20) NULL DEFAULT 'salon'",
   },
   session: {
     // Colonnes ajoutees a une table existante : nullables pour que l'ALTER

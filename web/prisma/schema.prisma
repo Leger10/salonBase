@@ -1053,6 +1053,8 @@ model Tenant {
   rating                Decimal?  @default(0) @db.Decimal(3, 2)
   parentTenantId        String?   @map("parent_tenant_id") @db.Char(36)
   referredByInfluencerId String?  @map("referred_by_influencer_id") @db.Char(36)
+  // Écran public : "salon" (produits et vidéos du salon) ou "system" (pubs du super admin)
+  displayAdSource       String?   @default("salon") @map("display_ad_source") @db.VarChar(20)
 
   parentTenant        Tenant?              @relation("tenant_branches", fields: [parentTenantId], references: [id], onDelete: SetNull)
   referredByInfluencer Influencer?         @relation("tenants_referred_by_influencer", fields: [referredByInfluencerId], references: [id], onDelete: SetNull)
@@ -1392,4 +1394,22 @@ model PushJob {
   updatedAt   DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
 
   @@map("push_jobs")
+}
+
+// Publicités de la plateforme, gérées par le super admin et diffusées sur
+// l'écran public des salons en mode « pub système » et sur l'écran public
+// général (visiteur qui n'a pas choisi de salon).
+model SystemAd {
+  id           String    @id @default(uuid()) @db.Char(36)
+  title        String    @db.VarChar(255)
+  description  String?   @db.Text
+  mediaUrl     String    @map("media_url") @db.Text
+  mediaType    String    @default("video") @map("media_type") @db.VarChar(20)
+  isActive     Boolean   @default(true) @map("is_active")
+  displayOrder Int       @default(0) @map("display_order")
+  createdAt    DateTime? @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime? @default(now()) @map("updated_at") @db.DateTime(3)
+
+  @@index([isActive, displayOrder], map: "idx_system_ads_active_order")
+  @@map("system_ads")
 }

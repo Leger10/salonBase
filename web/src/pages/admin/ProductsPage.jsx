@@ -1,4 +1,5 @@
 // /src/pages/admin/ProductsPage.jsx
+import { PublicDisplayAdSourceToggle } from "@/components/PublicDisplayAdSource.jsx";
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from '@/lib/supabase';
@@ -675,12 +676,13 @@ export default function ProductsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => navigate('/public-display')}
+            onClick={() => navigate(currentUser?.profile?.tenant_id ? `/public-display/${currentUser.profile.tenant_id}` : '/public-display')}
             className="gap-2"
           >
             <Eye className="w-4 h-4" />
             Écran public
           </Button>
+          <PublicDisplayAdSourceToggle />
           <Button
             onClick={() => {
               resetForm();

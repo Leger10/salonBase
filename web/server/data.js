@@ -68,6 +68,7 @@ const TENANT_ADMIN_SELF_COLUMNS = new Set([
   'secondary_color',
   'city',
   'show_on_home',
+  'display_ad_source',
   'subscription_status',
   'subscription_plan',
   'subscription_start',
@@ -145,6 +146,7 @@ const GLOBAL_TABLES = new Set([
   'category_templates',
   'service_templates',
   'specialty_types',
+  'system_ads',
 ]);
 
 // --- Acces public (visiteur sans session) ---------------------------------
@@ -177,6 +179,7 @@ const PUBLIC_READ_TABLES = new Set([
   'specialty_types',
   'service_templates',
   'category_templates',
+  'system_ads',
 ]);
 const PUBLIC_WRITE_TABLES = new Set([
   'tickets',
@@ -195,6 +198,7 @@ const PUBLIC_GLOBAL_TABLES = new Set([
   'service_templates',
   'category_templates',
   'platform_settings',
+  'system_ads',
 ]);
 // La reponse publique ne doit jamais divulguer ces colonnes (secrets, sante,
 // coordonnees). On les retire apres la lecture, quel que soit le `select`.

@@ -1,6 +1,7 @@
 // /src/pages/AdminDashboard.jsx
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext.jsx";
+import PublicDisplayAdSourceCard from "@/components/PublicDisplayAdSource.jsx";
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from "@/lib/api.js";
 import {
@@ -592,6 +593,9 @@ export default function AdminDashboard() {
           </Button> */}
         </div>
       </div>
+
+      {/* Écran public : pub salon / pub système */}
+      <PublicDisplayAdSourceCard />
 
       {/* Statistiques */}
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">

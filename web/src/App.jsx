@@ -78,6 +78,7 @@ import SuperAdminMarketingPage from "@/pages/SuperAdminMarketingPage.jsx";
 import SuperAdminPartnershipPage from "@/pages/SuperAdminPartnershipPage.jsx";
 import SuperAdminInfluencersPage from "@/pages/SuperAdminInfluencersPage.jsx";
 import SuperAdminPasswordResetsPage from "@/pages/SuperAdminPasswordResetsPage.jsx";
+import SuperAdminSystemAdsPage from "@/pages/SuperAdminSystemAdsPage.jsx";
 import PartnershipContractPage from "@/pages/PartnershipContractPage.jsx";
 import InfluencerPortalPage from "@/pages/InfluencerPortalPage.jsx";
 
@@ -484,6 +485,10 @@ function App() {
                       <Route
                         path="password-resets"
                         element={<SuperAdminPasswordResetsPage />}
+                      />
+                      <Route
+                        path="system-ads"
+                        element={<SuperAdminSystemAdsPage />}
                       />
                       <Route
                         path="products"
