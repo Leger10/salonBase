@@ -51,6 +51,7 @@ import {
   CheckCircle as CheckCircleIcon,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { apiFetch } from "@/lib/api";
 import { orEq, phoneVariants } from "@/lib/publicSearch";
 import { resolveClientId } from "@/lib/clientActivity";
 import { useAuth } from "@/contexts/AuthContext";
@@ -748,7 +749,7 @@ export default function GalleryPage() {
     return 0;
   }, [getSubTotal, appliedPromo, discountAmount, discountType]);
 
-  // ✅ Vérifier et appliquer le code promo AVEC INCRÉMENTATION
+  // ✅ Vérifier et appliquer le code promo (le compteur est incrémenté par le serveur à la commande)
 const handleApplyPromo = async () => {
   if (!promoCode.trim()) {
     setPromoError('Veuillez entrer un code promo');
@@ -765,57 +766,20 @@ const handleApplyPromo = async () => {
   setPromoError('');
 
   try {
-    const today = new Date().toISOString().split('T')[0];
-    
-    const { data, error } = await supabase
-      .from('promotions')
-      .select('*')
-      .eq('tenant_id', tenantId)
-      .eq('code', promoCode.toUpperCase().trim())
-      .eq('is_active', true)
-      .lte('start_date', today)
-      .gte('end_date', today)
-      .single();
-
-    if (error) {
-      if (error.code === 'PGRST116') {
-        setPromoError('Code promo invalide ou expiré');
-      } else {
-        throw error;
+    // Vérification côté serveur (salon, dates, limite, minimum d'achat). Le
+    // code n'est consommé qu'à la validation de la commande, par le serveur.
+    let data;
+    try {
+      ({ data } = await apiFetch('/api/public/promo/check', {
+        method: 'POST',
+        body: { tenant_id: tenantId, code: promoCode.trim(), sub_total: getSubTotal() },
+      }));
+    } catch (checkError) {
+      if (checkError.status && checkError.status < 500) {
+        setPromoError(checkError.message || 'Code promo invalide ou expiré');
+        return;
       }
-      return;
-    }
-
-    if (!data) {
-      setPromoError('Code promo invalide ou expiré');
-      return;
-    }
-
-    // ✅ Vérifier la limite d'utilisation
-    if (data.max_uses && data.used_count >= data.max_uses) {
-      setPromoError('Ce code promo a atteint sa limite d\'utilisation');
-      return;
-    }
-
-    const subTotal = getSubTotal();
-    if (data.min_purchase && subTotal < data.min_purchase) {
-      setPromoError(`Montant minimum requis: ${data.min_purchase.toLocaleString()} FCFA`);
-      return;
-    }
-
-    // ✅ INCRÉMENTER LE COMPTEUR D'UTILISATIONS
-    const { error: updateError } = await supabase
-      .from('promotions')
-      .update({ 
-        used_count: (data.used_count || 0) + 1,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', data.id);
-
-    if (updateError) {
-      console.error('❌ Erreur lors de l\'incrémentation:', updateError);
-      setPromoError('Erreur lors de l\'application du code');
-      return;
+      throw checkError;
     }
 
     // ✅ Appliquer le code promo
@@ -1535,92 +1499,52 @@ const fetchOrderByReceipt = async (receiptNumber, tenantId, phone) => {
       return;
     }
 
-    const subTotal = getSubTotal();
-    const discountAmountValue = getDiscountAmountValue();
-    const total = getTotal();
-
     setSubmitting(true);
 
     try {
       const tenantId = isShowcaseMode ? activeTenant?.id : selectedTenant?.id;
-      
-      const { data: lastTx } = await supabase
-        .from("transactions")
-        .select("receipt_number")
-        .eq("tenant_id", tenantId)
-        .order("created_at", { ascending: false })
-        .limit(1);
-
-      let lastNumber = 0;
-      if (lastTx && lastTx.length > 0 && lastTx[0].receipt_number) {
-        const match = lastTx[0].receipt_number.match(/RCP-(\d+)/);
-        if (match) {
-          lastNumber = parseInt(match[1], 10);
-        }
-      }
-      const receiptNumber = `RCP-${String(lastNumber + 1).padStart(4, "0")}`;
 
       const clientId = await resolveClientId(tenantId, {
         name: customerName.trim(),
         phone: customerPhone.trim(),
       });
 
-      const transactionData = {
-        tenant_id: tenantId,
-        client_id: clientId,
-        amount: subTotal,
-        total_after_discount: total,
-        discount_amount: discountAmountValue,
-        discount_code: appliedPromo?.code || null,
-        payment_method: "pending",
-        receipt_number: receiptNumber,
-        status: "pending",
-        transaction_date: new Date().toISOString(),
-        transaction_type: "product_sale",
-        source: "gallery_order",
-        customer_name: customerName.trim(),
-        customer_phone: customerPhone.trim(),
-        promos_applied: appliedPromo ? [{
-          code: appliedPromo.code,
-          type: appliedPromo.type,
-          value: appliedPromo.value,
-          amount: discountAmountValue
-        }] : null
-      };
-
-      const { data: txData, error: txError } = await supabase
-        .from("transactions")
-        .insert(transactionData)
-        .select()
-        .single();
-
-      if (txError) throw txError;
-
-     if (appliedPromo) {
-  await supabase
-    .from("promotions")
-    .update({ 
-      used_count: (appliedPromo.used_count || 0) + 1,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', appliedPromo.id);
-}
-
-      for (const item of cart) {
-        await supabase
-          .from("transaction_lines")
-          .insert({
-            transaction_id: txData.id,
-            product_id: item.id,
-            quantity: item.quantity,
-            unit_price: item.price,
-            total_price: item.price * item.quantity,
-          });
+      // Le serveur relit les prix, vérifie et consomme le code promo, crée le
+      // reçu et les lignes dans une seule transaction (un visiteur ne peut pas
+      // modifier la table des promotions lui-même).
+      let order;
+      try {
+        ({ data: order } = await apiFetch("/api/public/orders", {
+          method: "POST",
+          body: {
+            tenant_id: tenantId,
+            client_id: clientId,
+            customer_name: customerName.trim(),
+            customer_phone: customerPhone.trim(),
+            promo_code: appliedPromo?.code || null,
+            items: cart.map((item) => ({
+              id: item.id,
+              source: item.source,
+              quantity: item.quantity,
+            })),
+          },
+        }));
+      } catch (orderError) {
+        if (orderError.status && orderError.status < 500) {
+          if (String(orderError.code || "").startsWith("PROMO_")) handleRemovePromo();
+          toast.error(orderError.message || "Erreur lors de la commande");
+          return;
+        }
+        throw orderError;
       }
 
-      let successMessage = `✅ Commande validée ! Total: ${total.toLocaleString()} FCFA`;
-      if (appliedPromo) {
-        const discountText = discountType === 'percentage' ? `${discountAmount}%` : `${discountAmountValue.toLocaleString()} FCFA`;
+      const receiptNumber = order.receipt_number;
+      const orderTotal = order.total_after_discount;
+      const orderDiscount = order.discount_amount;
+
+      let successMessage = `✅ Commande validée ! Total: ${orderTotal.toLocaleString()} FCFA`;
+      if (order.promo) {
+        const discountText = order.promo.type === 'percentage' ? `${order.promo.value}%` : `${orderDiscount.toLocaleString()} FCFA`;
         successMessage += ` (Réduction de ${discountText} appliquée)`;
       }
 
@@ -1639,7 +1563,7 @@ const fetchOrderByReceipt = async (receiptNumber, tenantId, phone) => {
           customer_name: customerName.trim(),
           customer_phone: customerPhone.trim(),
           applied_promo: appliedPromo,
-          discount_amount: discountAmountValue,
+          discount_amount: orderDiscount,
         });
       }
 
@@ -1680,24 +1604,6 @@ const fetchOrderByReceipt = async (receiptNumber, tenantId, phone) => {
   const isInCart = (productId) => {
     return cart.some((item) => item.id === productId);
   };
-// ✅ Fonction pour incrémenter le compteur d'utilisations d'un code promo
-const incrementPromoUsage = async (promoId, currentCount) => {
-  try {
-    const { error } = await supabase
-      .from('promotions')
-      .update({ 
-        used_count: (currentCount || 0) + 1,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', promoId);
-
-    if (error) throw error;
-    return true;
-  } catch (error) {
-    console.error('❌ Erreur incrémentation promo:', error);
-    return false;
-  }
-};
   // ✅ Construction des métadonnées SEO
   const getSeoData = () => {
     if (isShowcaseMode && currentTenant) {

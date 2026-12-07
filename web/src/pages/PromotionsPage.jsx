@@ -147,51 +147,6 @@ export default function PromotionsPage() {
     }
   };
 
-  // ✅ Fonction pour incrémenter le compteur d'utilisations
-  const incrementUsageCount = async (promoId) => {
-    try {
-      const { data: promo, error: fetchError } = await supabase
-        .from('promotions')
-        .select('used_count, max_uses')
-        .eq('id', promoId)
-        .single();
-
-      if (fetchError) throw fetchError;
-
-      // Vérifier si la limite est atteinte
-      if (promo.max_uses > 0 && promo.used_count >= promo.max_uses) {
-        toast.error('Ce code promo a atteint sa limite d\'utilisation');
-        return false;
-      }
-
-      // Incrémenter le compteur
-      const { error: updateError } = await supabase
-        .from('promotions')
-        .update({ 
-          used_count: promo.used_count + 1,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', promoId);
-
-      if (updateError) throw updateError;
-
-      // Mettre à jour l'UI localement
-      setPromotions(prevPromotions =>
-        prevPromotions.map(p =>
-          p.id === promoId
-            ? { ...p, used_count: (p.used_count || 0) + 1 }
-            : p
-        )
-      );
-
-      return true;
-    } catch (err) {
-      console.error('❌ Erreur lors de l\'incrémentation:', err);
-      toast.error('Erreur lors de l\'utilisation du code');
-      return false;
-    }
-  };
-
   const handleCopyCode = (id, code) => {
     navigator.clipboard.writeText(code);
     setCopiedId(id);
@@ -199,27 +154,14 @@ export default function PromotionsPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // ✅ Fonction pour utiliser le code promo (avec incrémentation)
-  const handleUsePromoCode = async (id, code) => {
-    try {
-      // 1. Incrémenter le compteur
-      const success = await incrementUsageCount(id);
-      
-      if (success) {
-        // 2. Copier le code
-        navigator.clipboard.writeText(code);
-        setCopiedId(id);
-        
-        // 3. Notification
-        toast.success(`✅ Code "${code}" copié et enregistré !`);
-        
-        // 4. Réinitialiser après 2 secondes
-        setTimeout(() => setCopiedId(null), 2000);
-      }
-    } catch (err) {
-      console.error('❌ Erreur:', err);
-      toast.error('Erreur lors de l\'utilisation du code');
-    }
+  // Copie le code pour la commande. Le compteur d'utilisations n'est
+  // incrémenté qu'au paiement d'une commande, par le serveur
+  // (/api/public/orders) : un visiteur ne modifie pas la table des promotions.
+  const handleUsePromoCode = (id, code) => {
+    navigator.clipboard.writeText(code);
+    setCopiedId(id);
+    toast.success(`✅ Code "${code}" copié ! Saisissez-le au moment de commander.`);
+    setTimeout(() => setCopiedId(null), 2000);
   };
 
   const filteredPromotions = promotions.filter(promo => {

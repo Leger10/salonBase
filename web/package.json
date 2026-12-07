@@ -14,6 +14,7 @@
     "test:api": "node scripts/test-api.mjs",
     "test:data": "node scripts/test-data-query.mjs",
     "test:ticket-payment": "node scripts/test-ticket-payment.mjs",
+    "test:public-orders": "node scripts/test-public-orders.mjs",
     "test:front": "node scripts/test-frontend-auth.mjs",
     "test:login": "node scripts/test-login-default.mjs",
     "db:import": "node scripts/import-business-data.mjs",
