@@ -33,6 +33,7 @@ import { format, startOfWeek, endOfWeek, eachDayOfInterval, isSameDay, isToday, 
 import { fr } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { Link, useNavigate } from 'react-router-dom';
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 export default function EmployeeSchedulePage() {
   const { currentUser } = useAuth();
@@ -151,7 +152,7 @@ export default function EmployeeSchedulePage() {
             id,
             name,
             duration,
-            price
+            price, promo_price
           ),
           tenant:tenant_id (
             id,
@@ -189,7 +190,7 @@ export default function EmployeeSchedulePage() {
         client_phone: appt.client?.profile?.phone || appt.client?.phone || '',
         client_email: appt.client?.profile?.email || appt.client?.email || '',
         service_name: appt.service?.name || 'Service',
-        service_price: appt.service?.price || appt.total_price || 0,
+        service_price: appointmentPriceOf(appt),
         service_duration: appt.service?.duration || 30,
         tenant_name: appt.tenant?.name || 'Salon',
         tenant_address: appt.tenant?.address || ''

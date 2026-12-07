@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { Card, CardContent } from '@/components/ui/card.jsx';
 import { Skeleton } from '@/components/ui/skeleton.jsx';
 import { Clock, DollarSign } from 'lucide-react';
+import ServicePrice from '@/components/ServicePrice.jsx';
 
 export default function ServiceSelector({ selectedSalonType, onServiceSelect, selectedServiceId }) {
   const [services, setServices] = useState([]);
@@ -125,7 +126,7 @@ export default function ServiceSelector({ selectedSalonType, onServiceSelect, se
                     </div>
                     <div className="flex items-center gap-1 font-semibold text-primary">
                       <DollarSign className="h-3.5 w-3.5" />
-                      <span>{service.price.toLocaleString()} FCFA</span>
+                      <ServicePrice service={service} />
                     </div>
                   </div>
                 </div>

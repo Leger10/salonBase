@@ -29,6 +29,8 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import ServicePrice from '@/components/ServicePrice.jsx';
+import { billedPriceOf, formatFcfa } from '@/lib/servicePrice.js';
 
 export default function TicketQueuePage() {
   const [searchParams] = useSearchParams();
@@ -354,7 +356,7 @@ export default function TicketQueuePage() {
         status: "waiting",
         date: today,
         created_by: isAuthenticated ? "client_portal" : "guest",
-        service_price: selectedService?.price || 0,
+        service_price: selectedService ? billedPriceOf(selectedService) : 0,
         service_id: selectedService?.id || null,
          estimated_duration: selectedService?.duration || null,
       };
@@ -364,7 +366,7 @@ export default function TicketQueuePage() {
         ticketData.service_type = selectedService.name;
         ticketData.service_id = selectedService.id;
         ticketData.estimated_duration = selectedService.duration;
-        ticketData.service_price = selectedService.price || 0;
+        ticketData.service_price = billedPriceOf(selectedService);
       }
 
       const { data, error } = await supabase
@@ -381,7 +383,7 @@ export default function TicketQueuePage() {
       
       // Afficher le prix dans la notification
       if (selectedService?.price) {
-        toast.info(`💰 ${selectedService.price.toLocaleString()} FCFA - ${selectedService.name}`);
+        toast.info(`💰 ${formatFcfa(billedPriceOf(selectedService))} - ${selectedService.name}`);
       }
       
       updateQueuePosition(data);
@@ -510,7 +512,7 @@ export default function TicketQueuePage() {
             <p className="text-sm text-muted-foreground">Ticket pour le service :</p>
             <p className="font-semibold">{selectedService.name}</p>
             <p className="text-sm text-muted-foreground">
-              {selectedService.price?.toLocaleString()} FCFA - {selectedService.duration} min
+              <ServicePrice service={selectedService} /> - {selectedService.duration} min
             </p>
           </div>
         )}

@@ -36,6 +36,8 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import ServicePrice from '@/components/ServicePrice.jsx';
+import { billedPriceOf } from '@/lib/servicePrice.js';
 
 export default function BookingPage() {
   const [searchParams] = useSearchParams();
@@ -387,7 +389,7 @@ export default function BookingPage() {
         start_time: selectedTime,
         end_time: endTime,
         status: "pending",
-        total_price: selectedService.price || 0,
+        total_price: billedPriceOf(selectedService),
         notes: clientInfo.notes || null,
         booking_number: bookingNumber,
         created_at: new Date().toISOString(),
@@ -425,7 +427,7 @@ export default function BookingPage() {
                 total_visits: (currentClient.total_visits || 0) + 1,
                 total_spent:
                   (currentClient.total_spent || 0) +
-                  (selectedService.price || 0),
+                  billedPriceOf(selectedService),
                 loyalty_points: (currentClient.loyalty_points || 0) + 10,
                 last_visit: new Date().toISOString(),
               })
@@ -630,7 +632,7 @@ export default function BookingPage() {
                     </div>
                   </div>
                   <div className="text-xl font-extrabold text-primary whitespace-nowrap ml-4">
-                    {service.price?.toLocaleString()} FCFA
+                    <ServicePrice service={service} layout="stacked" className="items-end" />
                   </div>
                 </div>
               </CardContent>
@@ -864,7 +866,7 @@ export default function BookingPage() {
               </p>
             </div>
             <div className="text-3xl font-extrabold text-primary">
-              {selectedService?.price?.toLocaleString()} FCFA
+              <ServicePrice service={selectedService} layout="stacked" className="items-end" />
             </div>
           </div>
         </div>

@@ -15,6 +15,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
 import { audioService } from '@/services/AudioService';
+import { billedPriceOf } from '@/lib/servicePrice.js';
 
 export default function EmployeeTicketQueuePage() {
   const { currentUser } = useAuth();
@@ -93,7 +94,7 @@ export default function EmployeeTicketQueuePage() {
             id,
             name,
             duration,
-            price
+            price, promo_price
           )
         `)
         .eq('tenant_id', tenantId)
@@ -131,7 +132,8 @@ export default function EmployeeTicketQueuePage() {
       const formattedTickets = visibleTickets.map(ticket => ({
         ...ticket,
         service_name: ticket.service?.name || ticket.service_type || 'Service',
-        service_price: ticket.service?.price || ticket.service_price || 0,
+        // Prix enregistre a la prise du ticket (promo comprise), sinon prix facture actuel.
+        service_price: Number(ticket.service_price) > 0 ? Number(ticket.service_price) : billedPriceOf(ticket.service),
         service_duration: ticket.service?.duration || ticket.estimated_duration || 30
       }));
 

@@ -2,13 +2,14 @@ import React from 'react';
 import { Calendar, Clock, User, Scissors, DollarSign } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 export default function AppointmentCard({ appointment, onStatusChange, showActions = true }) {
   // ✅ Structure Supabase
   const clientName = appointment.client?.profile?.full_name || 'Client';
   const employeeName = appointment.employee?.profile?.full_name || 'Non assigné';
   const serviceName = appointment.service?.name || 'Service';
-  const servicePrice = appointment.service?.price || appointment.total_price || 0;
+  const servicePrice = appointmentPriceOf(appointment);
 
   const statusColors = {
     pending: 'bg-yellow-100 text-yellow-800',

@@ -31,6 +31,7 @@ import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { cn } from '@/lib/utils';
 import { audioService } from '@/services/AudioService';
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 // ========== COMPOSANT : ÉTOILES ==========
 const renderStars = (rating, size = "h-4 w-4") => {
@@ -553,7 +554,7 @@ export default function EmployeeDashboard() {
             id,
             name,
             duration,
-            price
+            price, promo_price
           )
         `)
         .eq('tenant_id', tenantId)
@@ -588,7 +589,7 @@ export default function EmployeeDashboard() {
         client_phone: appt.client?.profile?.phone || appt.client?.phone || '',
         client_email: appt.client?.profile?.email || appt.client?.email || '',
         service_name: appt.service?.name || 'Service',
-        service_price: appt.service?.price || appt.total_price || 0,
+        service_price: appointmentPriceOf(appt),
         service_duration: appt.service?.duration || 30
       }));
       

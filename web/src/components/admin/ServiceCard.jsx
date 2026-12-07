@@ -6,6 +6,7 @@ import { Clock, DollarSign, Calendar, Star, Eye, EyeOff, Trash2 } from 'lucide-r
 import { Badge } from '@/components/ui/badge.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { cn } from '@/lib/utils';
+import ServicePrice from '@/components/ServicePrice.jsx';
 
 export default function ServiceCard({ 
   service, 
@@ -55,9 +56,11 @@ export default function ServiceCard({
         <div className="absolute bottom-4 left-4">
           <div className="flex items-center gap-1.5 bg-card/95 backdrop-blur-md rounded-xl px-3.5 py-2 shadow-lg border border-white/20">
             <DollarSign className="h-3.5 w-3.5 text-primary" />
-            <span className="font-bold text-base md:text-lg">
-              {service.price.toLocaleString()} FCFA
-            </span>
+            <ServicePrice
+              service={service}
+              layout="stacked"
+              priceClassName="font-bold text-base md:text-lg"
+            />
           </div>
         </div>
 

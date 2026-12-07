@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { format, formatDistanceToNow } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import TicketQueue from '@/components/client/TicketQueue';
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 export default function ClientDashboard() {
   const { currentUser } = useAuth();
@@ -158,7 +159,7 @@ export default function ClientDashboard() {
             id,
             name,
             duration,
-            price,
+            price, promo_price,
             description
           ),
           employee:employee_id (
@@ -201,7 +202,7 @@ export default function ClientDashboard() {
           service:service_id (
             id,
             name,
-            price
+            price, promo_price
           ),
           employee:employee_id (
             id,
@@ -617,7 +618,7 @@ export default function ClientDashboard() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-sm font-semibold">{appointment.service?.price?.toLocaleString()} FCFA</p>
+                      <p className="text-sm font-semibold">{appointmentPriceOf(appointment).toLocaleString()} FCFA</p>
                       {getStatusBadge(appointment.status)}
                     </div>
                   </div>
@@ -665,7 +666,7 @@ export default function ClientDashboard() {
                         )}
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-semibold">{appointment.service?.price?.toLocaleString()} FCFA</p>
+                        <p className="text-sm font-semibold">{appointmentPriceOf(appointment).toLocaleString()} FCFA</p>
                         <Button variant="link" size="sm" asChild className="h-auto p-0 text-xs">
                           <Link to={`/client/appointments/${appointment.id}`}>
                             Détails <ChevronRight className="h-3 w-3 ml-1" />

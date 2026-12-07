@@ -722,6 +722,8 @@ model Service {
   description  String?   @db.Text
   duration     Int
   price        Decimal   @db.Decimal(10, 2)
+  /// Prix promotionnel facultatif : pris en compte seulement si 0 < promoPrice < price.
+  promoPrice   Decimal?  @map("promo_price") @db.Decimal(10, 2)
   isActive     Boolean?  @default(true) @map("is_active")
   createdAt    DateTime? @default(now()) @map("created_at") @db.DateTime(3)
   category     String?   @db.VarChar(100)

@@ -34,6 +34,7 @@ import {
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { toast } from "sonner";
+import { appointmentPriceOf, billedPriceOf } from '@/lib/servicePrice.js';
 
 const money = (value) =>
   `${new Intl.NumberFormat("fr-FR").format(Math.round(Number(value) || 0))} FCFA`;
@@ -124,7 +125,7 @@ export default function EmployeeClientsPage() {
           .order("date", { ascending: false }),
         supabase
           .from("appointments")
-          .select("*, service:service_id(id, name, price)")
+          .select("*, service:service_id(id, name, price, promo_price)")
           .eq("tenant_id", tenantId)
           .eq("employee_id", employeeRow.id)
           .order("appointment_date", { ascending: false }),
@@ -267,7 +268,7 @@ export default function EmployeeClientsPage() {
         if (appointment.status === "completed") {
           entry.visits += 1;
           entry.totalSpent +=
-            Number(appointment.total_price) || Number(appointment.service?.price) || 0;
+            appointmentPriceOf(appointment);
         }
         const visitDate = toDate(appointment.appointment_date);
         if (visitDate && (!entry.lastVisit || visitDate > entry.lastVisit)) {
@@ -583,8 +584,7 @@ export default function EmployeeClientsPage() {
                         subtitle: ticket.service_type || "Service",
                         amount:
                           Number(ticket.service_price) ||
-                          Number(ticket.service?.price) ||
-                          0,
+                          billedPriceOf(ticket.service),
                         status: ticket.status,
                         statusMap: ticketStatus,
                       })),
@@ -600,9 +600,7 @@ export default function EmployeeClientsPage() {
                         subtitle:
                           appointment.service?.name || appointment.service_name || "Service",
                         amount:
-                          Number(appointment.total_price) ||
-                          Number(appointment.service?.price) ||
-                          0,
+                          appointmentPriceOf(appointment),
                         status: appointment.status,
                         statusMap: appointmentStatus,
                       })),

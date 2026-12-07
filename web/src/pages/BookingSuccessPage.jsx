@@ -33,6 +33,7 @@ import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { appointmentPriceOf, billedPriceOf } from '@/lib/servicePrice.js';
 
 // ========== COMPOSANT : MODAL MES RENDEZ-VOUS (INTÉGRÉ) ==========
 const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEmail }) => {
@@ -85,7 +86,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
         .select(`
           *,
           service:service_id (
-            id, name, duration, price
+            id, name, duration, price, promo_price
           ),
           employee:employee_id (
             id,
@@ -158,7 +159,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
         .select(`
           *,
           service:service_id (
-            id, name, duration, price
+            id, name, duration, price, promo_price
           ),
           employee:employee_id (
             id,
@@ -506,7 +507,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName, initialEma
                           )}
                           {appointment.service?.price && (
                             <span className="flex items-center gap-1 bg-primary/10 px-2 py-0.5 rounded-full text-primary">
-                              {appointment.service.price.toLocaleString()} FCFA
+                              {appointmentPriceOf(appointment).toLocaleString()} FCFA
                             </span>
                           )}
                           {isToday && <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px]">Aujourd'hui</Badge>}
@@ -609,7 +610,7 @@ export default function BookingSuccessPage() {
   const appointmentDate = new Date(date);
   const serviceName = service?.name || 'Service';
   const serviceDuration = service?.duration || service?.duration_minutes || 30;
-  const servicePrice = service?.price || 0;
+  const servicePrice = billedPriceOf(service);
   const tenantName = tenant?.name || salonType?.name || 'Salon';
   const tenantId = tenant?.id || null;
   const employeeName = employee?.profile?.full_name || employee?.profile?.name || employee?.full_name || 'Professionnel assigné';
