@@ -84,6 +84,8 @@ import { analyzeQuery, orEq } from "@/lib/publicSearch";
 import { fr } from "date-fns/locale";
 import { SiTiktok } from "react-icons/si";
 import { TicketStatusTrackerWithNotifications } from "@/components/TicketStatusNotification";
+import ServicePrice from '@/components/ServicePrice.jsx';
+import { billedPriceOf, hasPromo, promoDiscountOf, formatFcfa } from '@/lib/servicePrice.js';
 // ========== COMPOSANT : GALERIE AVEC IMAGE PLEINE VISIBLE ==========
 const GalleryImage = ({ src, alt, onClick, service, onTakeTicket }) => {
   const [isHovered, setIsHovered] = useState(false);
@@ -653,9 +655,21 @@ const ServiceCardWithTicket = ({ service, onTakeTicket, onViewDetails }) => {
             <Badge variant="outline" className="text-xs bg-primary/5">
               {category}
             </Badge>
-            <Badge className="bg-primary/90 text-white border-none text-xs">
-              {price?.toLocaleString()} FCFA
-            </Badge>
+            {hasPromo(service) ? (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Badge className="bg-primary/90 text-white border-none text-xs gap-1.5">
+                  {formatFcfa(billedPriceOf(service))}
+                  <s className="font-normal text-white/75">{formatFcfa(service.price)}</s>
+                </Badge>
+                <Badge className="bg-red-500 text-white border-none text-xs">
+                  −{formatFcfa(promoDiscountOf(service).amount)} · −{promoDiscountOf(service).percent} %
+                </Badge>
+              </div>
+            ) : (
+              <Badge className="bg-primary/90 text-white border-none text-xs">
+                {price?.toLocaleString()} FCFA
+              </Badge>
+            )}
           </div>
 
           {/* Contenu */}
@@ -824,7 +838,7 @@ const TakeTicketModal = ({
         date: today,
         service_type: service.name,
         service_id: service.id,
-        service_price: service.price || 0,
+        service_price: billedPriceOf(service),
       };
 
       // « Mes tickets » retrouvera directement ce ticket sur cet appareil.
@@ -1024,9 +1038,7 @@ const TakeTicketModal = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Prix</span>
-                  <span className="font-bold text-primary">
-                    {service?.price?.toLocaleString()} FCFA
-                  </span>
+                  <ServicePrice service={service} layout="stacked" className="items-end" priceClassName="font-bold text-primary" />
                 </div>
               </div>
 
@@ -1756,7 +1768,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
           `
           *,
           service:service_id (
-            id, name, duration, price
+            id, name, duration, price, promo_price
           ),
           employee:employee_id (
             id,
@@ -1817,7 +1829,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
           `
           *,
           service:service_id (
-            id, name, duration, price
+            id, name, duration, price, promo_price
           ),
           employee:employee_id (
             id,
@@ -2219,7 +2231,7 @@ const MyAppointmentsModal = ({ isOpen, onClose, tenantId, tenantName }) => {
                           )}
                           {appointment.service?.price && (
                             <span className="flex items-center gap-1 bg-primary/10 px-2 py-0.5 rounded-full text-primary">
-                              {appointment.service.price.toLocaleString()} FCFA
+                              {formatFcfa(appointment.total_price > 0 ? appointment.total_price : billedPriceOf(appointment.service))}
                             </span>
                           )}
                           {isToday && (

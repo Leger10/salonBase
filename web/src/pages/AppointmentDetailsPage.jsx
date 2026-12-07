@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import AppointmentDetailsModal from '@/components/AppointmentDetailsModal.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { ArrowLeft } from 'lucide-react';
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 export default function AppointmentDetailsPage() {
   const { id } = useParams();
@@ -41,7 +42,7 @@ export default function AppointmentDetailsPage() {
               id,
               name,
               duration,
-              price
+              price, promo_price
             )
           `)
           .eq('id', id)
@@ -58,7 +59,7 @@ export default function AppointmentDetailsPage() {
           employee_name: data.employee?.profile?.full_name || 'Non assigné',
           service_name: data.service?.name || 'Service inconnu',
           service_duration: data.service?.duration || 30,
-          service_price: data.service?.price || 0,
+          service_price: appointmentPriceOf(data),
         };
 
         setAppointment(formattedAppt);

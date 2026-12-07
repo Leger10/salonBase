@@ -214,6 +214,10 @@ const COLUMNS = {
   transactions: {
     loyalty_points: 'INT NULL',
   },
+  // Prix promotionnel facultatif d'un service (NULL = pas de promo).
+  services: {
+    promo_price: 'DECIMAL(10, 2) NULL',
+  },
   tenants: {
     parent_tenant_id: 'CHAR(36) NULL',
     referred_by_influencer_id: 'CHAR(36) NULL',

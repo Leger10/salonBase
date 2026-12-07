@@ -78,6 +78,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import ServiceCard from "@/components/admin/ServiceCard.jsx";
+import ServicePrice from "@/components/ServicePrice.jsx";
+import { hasPromo, promoDiscountOf, validatePromoPrice } from "@/lib/servicePrice.js";
 
 // Composant ServiceForm extrait pour meilleure maintenabilité
 const ServiceForm = React.memo(({ 
@@ -287,6 +289,57 @@ const ServiceForm = React.memo(({
         </div>
       </div>
 
+      {/* Prix promo facultatif : désactivé par défaut */}
+      <div className="rounded-lg border border-border p-3 space-y-3">
+        <div className="flex items-center gap-2">
+          <Switch
+            id="has_promo"
+            checked={formData.has_promo}
+            onCheckedChange={(checked) => setFormData({
+              ...formData,
+              has_promo: checked,
+              promo_price: checked ? formData.promo_price : "",
+            })}
+          />
+          <Label htmlFor="has_promo" className="cursor-pointer">
+            Prix promo
+          </Label>
+        </div>
+        {formData.has_promo && (
+          <div className="space-y-2">
+            <Label htmlFor="promo_price">Prix promo (FCFA) *</Label>
+            <Input
+              id="promo_price"
+              type="number"
+              min="1"
+              step="any"
+              value={formData.promo_price}
+              onChange={(e) => setFormData({ ...formData, promo_price: e.target.value })}
+              placeholder="4000"
+              className="bg-background"
+              required
+            />
+            {(() => {
+              const error = validatePromoPrice(formData.price, formData.promo_price);
+              if (formData.promo_price !== "" && error) {
+                return <p className="text-xs text-destructive">{error}</p>;
+              }
+              const preview = { price: formData.price, promo_price: formData.promo_price };
+              const discount = promoDiscountOf(preview);
+              return discount ? (
+                <p className="text-xs text-muted-foreground">
+                  Aperçu : <ServicePrice service={preview} priceClassName="font-semibold text-foreground" />
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Le prix promo est facturé à la place du prix normal, qui s'affiche barré.
+                </p>
+              );
+            })()}
+          </div>
+        )}
+      </div>
+
       <div className="flex items-center gap-2">
         <Switch
           id="is_active"
@@ -339,6 +392,8 @@ export default function AdminServiceManagement() {
     category_id: "",
     duration: "",
     price: "",
+    has_promo: false,
+    promo_price: "",
     icon_emoji: "✂️",
     salon_type: "",
     image_url: "",
@@ -380,7 +435,12 @@ export default function AdminServiceManagement() {
     if (parseFloat(data.price) > 999999) {
       errors.price = "Le prix ne peut pas dépasser 999,999 FCFA";
     }
-    
+
+    if (data.has_promo) {
+      const promoError = validatePromoPrice(data.price, data.promo_price);
+      if (promoError) errors.promo_price = promoError;
+    }
+
     return errors;
   }, []);
 
@@ -741,6 +801,8 @@ export default function AdminServiceManagement() {
       category_id: "",
       duration: "",
       price: "",
+      has_promo: false,
+      promo_price: "",
       icon_emoji: "✂️",
       salon_type: "",
       image_url: "",
@@ -765,6 +827,8 @@ export default function AdminServiceManagement() {
       category_id: service.category_id || "",
       duration: service.duration.toString(),
       price: service.price.toString(),
+      has_promo: hasPromo(service),
+      promo_price: hasPromo(service) ? String(service.promo_price) : "",
       icon_emoji: service.icon_emoji || "✂️",
       salon_type: service.salon_type || "",
       image_url: service.image_url || "",
@@ -821,6 +885,7 @@ export default function AdminServiceManagement() {
         category_id: formData.category_id || null,
         duration: parseInt(formData.duration),
         price: parseFloat(formData.price),
+        promo_price: formData.has_promo ? parseFloat(formData.promo_price) : null,
         icon_emoji: formData.icon_emoji || "✂️",
         salon_type: formData.salon_type || null,
         image_url: formData.image_url || null,
@@ -861,6 +926,7 @@ export default function AdminServiceManagement() {
           category_id: formData.category_id || null,
           duration: parseInt(formData.duration),
           price: parseFloat(formData.price),
+          promo_price: formData.has_promo ? parseFloat(formData.promo_price) : null,
           icon_emoji: formData.icon_emoji || "✂️",
           salon_type: formData.salon_type || null,
           image_url: formData.image_url || null,
@@ -1185,7 +1251,7 @@ export default function AdminServiceManagement() {
                       </TableCell>
                       <TableCell>{service.duration} min</TableCell>
                       <TableCell className="font-semibold">
-                        {service.price.toLocaleString()} FCFA
+                        <ServicePrice service={service} layout="stacked" />
                       </TableCell>
                       <TableCell>
                         {service.is_active ? (

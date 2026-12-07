@@ -73,6 +73,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog.jsx";
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 export default function AdminAppointmentsPage() {
   const { currentUser } = useAuth();
@@ -185,7 +186,7 @@ export default function AdminAppointmentsPage() {
             id,
             name,
             duration,
-            price
+            price, promo_price
           )
         `,
         )
@@ -241,7 +242,7 @@ export default function AdminAppointmentsPage() {
         if (appt.service) {
           serviceName = appt.service.name || "Service inconnu";
           serviceDuration = appt.service.duration || 30;
-          servicePrice = appt.service.price || 0;
+          servicePrice = appointmentPriceOf(appt);
         }
 
         return {

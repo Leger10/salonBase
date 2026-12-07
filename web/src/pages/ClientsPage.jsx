@@ -54,6 +54,7 @@ import {
   Wallet,
   ArrowLeftRight,
 } from "lucide-react";
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 // ✅ Fonction pour formater le téléphone
 const formatPhone = (phone) => {
@@ -267,7 +268,7 @@ export default function CashierPage() {
               email
             )
           ),
-          service:service_id (id, name, price)
+          service:service_id (id, name, price, promo_price)
         `)
         .eq("tenant_id", tenantId)
         .in("status", ["completed", "confirmed"])
@@ -699,7 +700,7 @@ export default function CashierPage() {
                         </TableCell>
                         <TableCell>{appt.service?.name || "N/A"}</TableCell>
                         <TableCell className="font-bold">
-                          {appt.service?.price?.toLocaleString() || 0} FCFA
+                          {appointmentPriceOf(appt).toLocaleString()} FCFA
                         </TableCell>
                         <TableCell className="text-right">
                           <Button
@@ -708,7 +709,7 @@ export default function CashierPage() {
                             onClick={() => {
                               setPaymentForm({
                                 appointment_id: appt.id,
-                                amount: appt.service?.price?.toString() || "",
+                                amount: String(appointmentPriceOf(appt) || ""),
                                 received_amount: "",
                                 payment_method: "cash",
                                 change: 0,
@@ -885,7 +886,7 @@ export default function CashierPage() {
                   setPaymentForm({
                     ...paymentForm,
                     appointment_id: v,
-                    amount: appt?.service?.price?.toString() || "",
+                    amount: appt ? String(appointmentPriceOf(appt) || "") : "",
                     received_amount: "",
                     change: 0,
                   });

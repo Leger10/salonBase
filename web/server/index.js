@@ -1193,6 +1193,7 @@ app.get(
         name: s.name,
         description: s.description,
         price: s.price === null ? null : Number(s.price),
+        promo_price: s.promoPrice === null ? null : Number(s.promoPrice),
         duration: s.duration,
         is_active: s.isActive,
         category: s.category,

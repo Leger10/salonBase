@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select.jsx";
 import { toast } from "sonner";
 import { Calendar, Clock, User, Phone, Mail, Scissors } from "lucide-react";
+import { billedPriceOf, formatFcfa, hasPromo } from '@/lib/servicePrice.js';
 
 export default function AppointmentModal({
   open,
@@ -82,7 +83,7 @@ export default function AppointmentModal({
     try {
       const { data, error } = await supabase
         .from("services")
-        .select("id, name, duration, price")
+        .select("id, name, duration, price, promo_price")
         .eq("tenant_id", tenantId)
         .eq("is_active", true)
         .order("name");
@@ -192,7 +193,7 @@ export default function AppointmentModal({
         appointment_date: appointmentDate,
         start_time: startTime,
         end_time: endTime || addMinutes(startTime, service?.duration || 30),
-        total_price: service?.price ?? null,
+        total_price: service ? billedPriceOf(service) : null,
         status: status,
         notes: notes || null,
         client_name: clientName.trim(),
@@ -339,8 +340,8 @@ export default function AppointmentModal({
                     {services && services.length > 0 ? (
                       services.map((service) => (
                         <SelectItem key={service.id} value={service.id}>
-                          {service.name} - {service.price?.toLocaleString()}{" "}
-                          FCFA
+                          {service.name} - {formatFcfa(billedPriceOf(service))}
+                          {hasPromo(service) ? ` (promo, au lieu de ${formatFcfa(service.price)})` : ""}
                         </SelectItem>
                       ))
                     ) : (

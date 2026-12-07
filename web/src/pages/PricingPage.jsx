@@ -19,6 +19,7 @@ import { supabase } from '@/lib/supabase';
 import { Clock, AlertCircle, RefreshCcw, Scissors, Sparkles, Heart } from "lucide-react";
 import { toast } from "sonner";
 import { useTenantId } from "@/hooks/useTenantId.js";
+import ServicePrice from '@/components/ServicePrice.jsx';
 
 export default function PricingPage() {
   const { tenantId, loading: tenantLoading } = useTenantId();
@@ -222,9 +223,7 @@ export default function PricingPage() {
                                   {service.duration} min
                                 </span>
                               </div>
-                              <span className="text-2xl font-black text-primary">
-                                {service.price.toLocaleString()} FCFA
-                              </span>
+                              <ServicePrice service={service} layout="stacked" className="items-end" priceClassName="text-2xl font-black text-primary" />
                             </div>
                           </CardContent>
                         </Card>

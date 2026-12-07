@@ -82,6 +82,7 @@ import {
   ImagePlus,
 } from "lucide-react";
 import { toast } from "sonner";
+import ServicePrice from '@/components/ServicePrice.jsx';
 
 export default function SuperAdminServicesPage() {
   const { currentUser } = useAuth();
@@ -601,7 +602,7 @@ export default function SuperAdminServicesPage() {
                       </TableCell>
                       <TableCell>{service.duration} min</TableCell>
                       <TableCell className="font-semibold">
-                        {service.price?.toLocaleString()} FCFA
+                        <ServicePrice service={service} layout="stacked" />
                       </TableCell>
                       <TableCell>
                         {getTenantStatusBadge(service.tenants?.subscription_status)}

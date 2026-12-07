@@ -13,6 +13,7 @@ import { HttpError } from './middleware/auth.js';
 import { afterDelete, afterInsert, afterUpdate, WATCHED } from './push/hooks.js';
 import { awardSafely } from './loyalty.js';
 import { assertSubscriptionActive } from './subscription-entitlement.js';
+import { assertServicePromo } from './service-price.js';
 
 // Tables Better Auth et tables gerees uniquement par des endpoints dedies
 // (jamais par la couche de donnees generique du navigateur).
@@ -926,6 +927,7 @@ export async function runQuery(ctx, body) {
     const rows = payload.map((row) => {
       assertWritable(table, row, ctx);
       const data = toPrismaData(table, row);
+      if (table.table === 'services') assertServicePromo(data);
       // Le tenant est IMPOSE, jamais repris du client. Ne pas ecranger une
       // valeur fournie autoriserait un employe a injecter une fiche dans un
       // autre etablissement. Seul un super_admin, qui n'appartient a aucun
@@ -996,6 +998,14 @@ export async function runQuery(ctx, body) {
     // Un update ne doit pas non plus deplacer une fiche vers un autre tenant.
     if (table.hasTenant && ctx.role !== 'super_admin') data.tenantId = ctx.tenantId;
     const where = buildWhere(table, body, ctx);
+    // Prix promo d'un service : 0 < prix promo < prix normal. Sans nouveau prix
+    // dans la charge utile, on compare au prix des lignes visees.
+    if (table.table === 'services' && data.promoPrice != null) {
+      const current = 'price' in data
+        ? []
+        : await prisma.service.findMany({ where, select: { price: true } });
+      assertServicePromo(data, current);
+    }
     // Etat "avant" lu avant l'ecriture : sert a distinguer confirmation / report
     // / annulation d'un rendez-vous cote notifications.
     const watched = WATCHED.has(table.table);

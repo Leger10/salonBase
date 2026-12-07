@@ -8,6 +8,7 @@ import {
   User, Scissors, Clock, CalendarDays, ReceiptText, DollarSign, 
   Phone, Mail, MapPin, Building2, Hash, Calendar, Ticket
 } from 'lucide-react';
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 export default function AppointmentDetailsModal({ open, onOpenChange, appointment }) {
   if (!appointment) return null;
@@ -27,7 +28,7 @@ export default function AppointmentDetailsModal({ open, onOpenChange, appointmen
   // ✅ Informations du service
   const serviceName = appointment.service?.name || appointment.service_name || 'Service';
   const serviceDuration = appointment.service?.duration || appointment.duration || 30;
-  const servicePrice = appointment.service?.price || appointment.total_price || appointment.price || 0;
+  const servicePrice = appointmentPriceOf(appointment) || Number(appointment.price) || 0;
   
   // ✅ Numéro de réservation
   const bookingNumber = appointment.booking_number || appointment.ref || appointment.id?.substring(0, 8).toUpperCase() || 'N/A';

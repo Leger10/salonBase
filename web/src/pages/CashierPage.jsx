@@ -71,6 +71,7 @@ import {
   Archive,
   Tag,
 } from "lucide-react";
+import { appointmentPriceOf } from '@/lib/servicePrice.js';
 
 // ✅ Fonction pour formater le téléphone
 const formatPhone = (phone) => {
@@ -538,7 +539,7 @@ export default function CashierPage() {
               email
             )
           ),
-          service:service_id (id, name, price)
+          service:service_id (id, name, price, promo_price)
         `)
         .eq("tenant_id", tenantId)
         .in("status", ["completed", "confirmed"])
@@ -1781,7 +1782,7 @@ export default function CashierPage() {
                         {appt.service?.name || "N/A"}
                       </TableCell>
                       <TableCell className="font-bold text-amber-700 dark:text-amber-400">
-                        {formatAmount(appt.service?.price || 0)}
+                        {formatAmount(appointmentPriceOf(appt))}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button 
@@ -1790,7 +1791,7 @@ export default function CashierPage() {
                           onClick={() => {
                             setPaymentForm({
                               appointment_id: appt.id,
-                              amount: appt.service?.price?.toString() || "",
+                              amount: String(appointmentPriceOf(appt) || ""),
                               received_amount: "",
                               payment_method: "cash",
                               change: 0,
@@ -2686,7 +2687,7 @@ export default function CashierPage() {
               <Label className="text-foreground">Rendez-vous associé</Label>
               <Select value={paymentForm.appointment_id} onValueChange={async (v) => {
                 const appt = appointments.find((a) => a.id === v);
-                setPaymentForm({ ...paymentForm, appointment_id: v, amount: appt?.service?.price?.toString() || "", received_amount: "", change: 0 });
+                setPaymentForm({ ...paymentForm, appointment_id: v, amount: appt ? String(appointmentPriceOf(appt) || "") : "", received_amount: "", change: 0 });
               }}>
                 <SelectTrigger className="dark:bg-gray-700 dark:border-gray-600">
                   <SelectValue placeholder="Sélectionner un rendez-vous" />

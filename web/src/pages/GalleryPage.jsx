@@ -88,6 +88,16 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog.jsx";
 import { toast } from "sonner";
+import ServicePrice from '@/components/ServicePrice.jsx';
+import { billedPriceOf, hasPromo } from '@/lib/servicePrice.js';
+
+// Article de la galerie -> { price, promo_price } pour <ServicePrice> : un
+// service en promo garde son prix normal dans regular_price et son prix
+// facture dans price.
+const asPriced = (item) =>
+  Number(item?.regular_price) > Number(item?.price)
+    ? { price: item.regular_price, promo_price: item.price }
+    : { price: item?.price || 0 };
 
 // ============================================
 // ✅ CATÉGORIES AVEC LABELS FRANÇAIS
@@ -234,9 +244,7 @@ const ProductCard = ({ product, onClick, onAddToCart, isInCart, tenantName }) =>
         <div className="absolute bottom-4 left-4">
           <div className="flex items-center gap-1.5 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md rounded-xl px-3.5 py-2 shadow-lg border border-white/20">
             <DollarSign className="h-3.5 w-3.5 text-primary" />
-            <span className="font-bold text-base md:text-lg">
-              {product.price.toLocaleString()} FCFA
-            </span>
+            <ServicePrice service={asPriced(product)} layout="stacked" priceClassName="font-bold text-base md:text-lg" />
           </div>
         </div>
 
@@ -633,7 +641,7 @@ const AlternativeProductsSection = ({ alternatives, searchTerm, onSelectTenant }
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm truncate text-foreground dark:text-white">{product.name}</p>
                       <p className="text-xs text-primary dark:text-blue-400 font-bold">
-                        {product.price?.toLocaleString() || 0} FCFA
+                        <ServicePrice service={asPriced(product)} />
                       </p>
                       {product.source_type === 'service' ? (
                         <Badge variant="outline" className="text-[10px] mt-0.5 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-700">
@@ -1065,7 +1073,11 @@ const handleApplyPromo = async () => {
           id: service.id,
           name: service.name || "Service sans nom",
           description: service.description || "",
-          price: service.price || 0,
+          // Prix facture (promo comprise) ; regular_price/promo_price servent a
+          // afficher le prix normal barre et la reduction.
+          price: billedPriceOf(service),
+          regular_price: service.price || 0,
+          promo_price: hasPromo(service) ? service.promo_price : null,
           category: service.category || "Other",
           image_url: service.image_url || service.cover_image,
           stock_quantity: 10,
@@ -1290,7 +1302,8 @@ const handleApplyPromo = async () => {
         groupedByTenant[tenantId].products.push({
           ...item,
           source_type: isService ? 'service' : 'product',
-          price: item.selling_price || item.price || 0,
+          price: isService ? billedPriceOf(item) : (item.selling_price || item.price || 0),
+          regular_price: isService ? item.price : undefined,
           category: item.category || "Other"
         });
       });
@@ -2277,7 +2290,7 @@ const incrementPromoUsage = async (promoId, currentCount) => {
                 </div>
                 <div className="flex items-center gap-4 flex-shrink-0">
                   <div className="text-right">
-                    <div className="font-bold text-primary">{product.price.toLocaleString()} FCFA</div>
+                    <ServicePrice service={asPriced(product)} layout="stacked" className="items-end" priceClassName="font-bold text-primary" />
                     <div className="text-xs text-muted-foreground flex items-center gap-1 justify-end">
                       <ShoppingBag className="h-3 w-3" /> Stock: {product.stock_quantity || 0}
                     </div>
@@ -2430,6 +2443,11 @@ const incrementPromoUsage = async (promoId, currentCount) => {
                       </Badge>
                       <Badge className="bg-emerald-500/80 text-white border-0">
                         {selectedProduct.price.toLocaleString()} FCFA
+                        {selectedProduct.regular_price > selectedProduct.price && (
+                          <s className="ml-1.5 font-normal text-white/75">
+                            {Number(selectedProduct.regular_price).toLocaleString()} FCFA
+                          </s>
+                        )}
                       </Badge>
                     </div>
                     <h2 className="text-2xl font-bold text-white">{selectedProduct.name}</h2>

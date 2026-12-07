@@ -37,6 +37,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ServicePrice from '@/components/ServicePrice.jsx';
 
 // ✅ Mapping des catégories pour les labels français
 const CATEGORY_LABELS = {
@@ -88,9 +89,7 @@ const ServiceCard = ({ service, tenantSlug }) => {
         <div className="absolute bottom-4 left-4">
           <div className="flex items-center gap-1.5 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md rounded-xl px-3.5 py-2 shadow-lg border border-white/20">
             <DollarSign className="h-3.5 w-3.5 text-primary" />
-            <span className="font-bold text-base md:text-lg">
-              {service.price.toLocaleString()} FCFA
-            </span>
+            <ServicePrice service={service} layout="stacked" priceClassName="font-bold text-base md:text-lg" />
           </div>
         </div>
 
@@ -404,6 +403,7 @@ export default function ServicesPage() {
         description: service.description || '',
         duration: service.duration || 30,
         price: service.price || 0,
+        promo_price: service.promo_price ?? null,
         is_active: service.is_active !== undefined ? service.is_active : true,
         category: service.category_id ? categoryMap[service.category_id] : (service.category || 'Général'),
         category_id: service.category_id,
@@ -910,9 +910,7 @@ export default function ServicesPage() {
                 </div>
                 <div className="flex items-center gap-4 flex-shrink-0">
                   <div className="text-right">
-                    <div className="font-bold text-primary">
-                      {service.price.toLocaleString()} FCFA
-                    </div>
+                    <ServicePrice service={service} layout="stacked" className="items-end" priceClassName="font-bold text-primary" />
                     <div className="text-xs text-muted-foreground flex items-center gap-1 justify-end">
                       <Clock className="h-3 w-3" />
                       {service.duration} min
