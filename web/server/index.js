@@ -19,6 +19,7 @@ import { prisma } from './prisma.js';
 import { HttpError, requireAuth, requireRole, resolveTenant, tenantWhere, getSession, ROLES } from './middleware/auth.js';
 import { profileDto, tenantDto } from './dto.js';
 import { runQuery } from './data.js';
+import { checkPublicPromo, createPublicOrder } from './public-orders.js';
 import { assertSubscriptionActive, getSubscriptionEntitlement, isTenantPubliclyVisible } from './subscription-entitlement.js';
 import { getEmployeeClientStats, getEmployeeRanking } from './employee-stats.js';
 import { awardSafely, backfillTenant } from './loyalty.js';
@@ -1253,6 +1254,24 @@ app.post(
       }
     }
     res.json(await runQuery(ctx, req.body ?? {}));
+  })
+);
+
+// --- Vitrine : commande publique avec code promo ---------------------------
+// Le visiteur sans session ne peut pas ecrire dans `promotions` (et ne doit
+// pas fixer ses prix). Ces deux routes verifient et consomment le code cote
+// serveur, dans la meme transaction que la commande.
+app.post(
+  '/api/public/promo/check',
+  wrap(async (req, res) => {
+    res.json({ data: await checkPublicPromo(req.body ?? {}), error: null });
+  })
+);
+
+app.post(
+  '/api/public/orders',
+  wrap(async (req, res) => {
+    res.status(201).json({ data: await createPublicOrder(req.body ?? {}), error: null });
   })
 );
 
