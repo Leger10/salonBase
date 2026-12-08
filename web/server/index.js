@@ -23,6 +23,7 @@ import { checkPublicPromo, createPublicOrder } from './public-orders.js';
 import { assertSubscriptionActive, getSubscriptionEntitlement, isTenantPubliclyVisible } from './subscription-entitlement.js';
 import { getEmployeeClientStats, getEmployeeRanking } from './employee-stats.js';
 import { awardSafely, backfillTenant } from './loyalty.js';
+import { addDefaultCatalog, seedNewTenantSafely } from './tenant-defaults.js';
 import { getPartnershipReport } from './partnership.js';
 import {
   DEFAULT_RESET_PASSWORD,
@@ -414,6 +415,19 @@ app.get(
   })
 );
 
+// Ajoute au salon actif les categories et services par defaut qui lui manquent
+// (rien n'est modifie ni supprime). Sert aux salons crees sans catalogue.
+app.post(
+  '/api/admin/services/defaults',
+  wrap(async (req, res) => {
+    const ctx = await requireAuth(req);
+    requireRole(ctx, 'admin');
+    if (!ctx.tenantId) throw new HttpError(403, 'TENANT_REQUIRED', 'Un etablissement est requis.');
+    const created = await addDefaultCatalog(ctx.tenantId);
+    res.json({ created });
+  })
+);
+
 app.post(
   '/api/admin/branches',
   wrap(async (req, res) => {
@@ -507,6 +521,7 @@ app.post(
       });
       return branch;
     });
+    await seedNewTenantSafely(created.id);
 
     res.status(201).json({
       branch: { ...tenantDto(created), is_main: false, is_active: true },

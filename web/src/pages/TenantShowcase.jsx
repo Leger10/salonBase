@@ -2854,8 +2854,9 @@ export default function TenantShowcase() {
       <div className="min-h-screen bg-background">
         <Header />
 
-        {/* Hero Section */}
-        <div className="relative h-64 md:h-80 bg-gradient-to-r from-primary/20 to-accent/20 overflow-hidden">
+        {/* Hero Section : la couverture seule, sans texte par-dessus ; le
+            logo, le nom et les boutons sont placés juste en dessous. */}
+        <div className="relative h-56 sm:h-72 md:h-96 bg-gradient-to-r from-primary/20 to-accent/20 overflow-hidden">
           {(() => {
             // L'admin téléverse son image "Hero" dans tenant_home_settings :
             // elle doit remplacer la couverture du salon sur sa vitrine.
@@ -2873,16 +2874,23 @@ export default function TenantShowcase() {
             }
             if (heroType === "image" && heroImage) {
               return (
-                <div className="absolute inset-0 overflow-hidden">
+                <div className="absolute inset-0 overflow-hidden bg-muted">
+                  {/* Fond flou de la même image pour remplir les bords : la
+                      couverture elle-même est affichée en entier, non rognée. */}
                   <div
-                    className="absolute inset-0 bg-cover bg-no-repeat animate-cover-slide"
+                    aria-hidden="true"
+                    className="absolute inset-0 scale-110 blur-2xl opacity-60"
                     style={{
                       backgroundImage: `url(${heroImage})`,
                       backgroundSize: "cover",
                       backgroundPosition: "center",
                     }}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
+                  <img
+                    src={heroImage}
+                    alt={`Couverture de ${tenant.name}`}
+                    className="relative z-10 h-full w-full object-contain"
+                  />
                 </div>
               );
             }
@@ -2892,9 +2900,10 @@ export default function TenantShowcase() {
               </div>
             );
           })()}
+        </div>
 
-          <div className="absolute bottom-0 left-0 right-0 p-6 md:p-8 z-10">
-            <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-end gap-4">
+        <div className="border-b bg-background px-4 py-5 sm:px-6 md:px-8 md:py-6">
+            <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center gap-4">
               <div className="flex items-center gap-4">
                 <div className="w-20 h-20 md:w-28 md:h-28 rounded-2xl bg-background shadow-xl border-4 border-background overflow-hidden flex-shrink-0">
                   {tenant.logo_url ? (
@@ -2957,7 +2966,6 @@ export default function TenantShowcase() {
                 </Button>
               </div>
             </div>
-          </div>
         </div>
 
         {/* Couvertures en cube : section dédiée, sans texte sur les images */}

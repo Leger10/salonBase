@@ -576,15 +576,40 @@ export default function HomePage() {
       : configuredHeroType || (bgImage ? 'image' : 'gradient');
 
     const bgColor = isShowcase ? activeTenant?.primary_color : (isSuperAdmin ? platformConfig.get?.('hero.background_color') : homeSettings?.hero_background_color || primaryColor);
-    const overlayOpacity = isSuperAdmin ? platformConfig.get?.('hero.overlay_opacity') : homeSettings?.hero_overlay_opacity || 70;
+
+    // Photo de couverture : affichée seule et en entier, sans aucun texte
+    // par-dessus (les couvertures sont souvent des affiches avec leur propre
+    // texte). Le titre, la description et les boutons passent dessous.
+    const coverBelow = bgType === 'image' && Boolean(bgImage);
+    const coverAlt = `Couverture de ${(isShowcase ? activeTenant?.name : userTenant?.name) || 'BeautyFlow'}`;
+    const tone = coverBelow
+      ? {
+          pill: 'bg-primary/10 border-primary/20 text-foreground',
+          title: 'text-foreground',
+          subtitle: 'text-muted-foreground',
+          strong: 'text-foreground',
+          outline: 'bg-background text-foreground border-border hover:bg-muted',
+          stat: 'bg-muted/40 border-border hover:bg-muted',
+          statNumber: 'text-foreground',
+          statLabel: 'text-muted-foreground',
+          pillHover: 'hover:bg-primary/15',
+        }
+      : {
+          pill: 'bg-white/10 backdrop-blur-sm border-white/20 text-white',
+          title: 'text-white drop-shadow-lg',
+          subtitle: 'text-white/95 drop-shadow-lg',
+          strong: 'text-white drop-shadow-lg',
+          outline: 'bg-white/10 backdrop-blur-sm text-white border-white/20 hover:bg-white/20',
+          stat: 'bg-white/10 backdrop-blur-sm border-white/10 hover:bg-white/20',
+          statNumber: 'text-white',
+          statLabel: 'text-white/80',
+          pillHover: 'hover:bg-white/20',
+        };
+    const accentColor = isDark ? '#60a5fa' : primaryColor;
 
     let backgroundStyle = {};
-    if (bgType === 'image' && bgImage) {
-      backgroundStyle = {
-        backgroundImage: `url(${bgImage})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center'
-      };
+    if (coverBelow) {
+      // Pas de fond derrière le texte : la couverture est affichée au-dessus.
     } else if (bgType === 'color') {
       backgroundStyle = { backgroundColor: bgColor };
     } else {
@@ -594,20 +619,31 @@ export default function HomePage() {
     }
 
     return (
-      <section className="relative overflow-hidden pt-16 md:pt-24 pb-32">
-        <div className="absolute inset-0" style={backgroundStyle} />
-        {bgType === 'image' && (
-          <div 
-            className="absolute inset-0"
-            style={{ 
-              backgroundColor: `rgba(0,0,0,${overlayOpacity/100})`,
-            }}
+      <>
+      {coverBelow && (
+        <section aria-label={coverAlt} className="relative overflow-hidden bg-muted">
+          {/* Fond flou de la même image : remplit les bords si son format
+              diffère de l'écran, sans jamais rogner la couverture. */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 scale-110 blur-2xl opacity-60"
+            style={{ backgroundImage: `url(${bgImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }}
           />
-        )}
+          <img
+            src={bgImage}
+            alt={coverAlt}
+            className="relative z-10 mx-auto block w-full h-auto max-h-[75vh] object-contain"
+          />
+        </section>
+      )}
+      <section
+        className={`relative overflow-hidden ${coverBelow ? 'bg-background pt-10 md:pt-14 pb-16 md:pb-20' : 'pt-16 md:pt-24 pb-32'}`}
+      >
+        {!coverBelow && <div className="absolute inset-0" style={backgroundStyle} />}
         <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-[0.05]" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 relative z-10 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 px-4 py-1.5 text-sm font-medium text-white mb-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
+          <div className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium mb-6 animate-in fade-in slide-in-from-bottom-4 duration-700 ${tone.pill}`}>
             {isSuperAdmin ? (
               <Shield className="h-4 w-4" />
             ) : isAdmin || isEmployee ? (
@@ -618,13 +654,13 @@ export default function HomePage() {
             <span>{getHeroBadge()}</span>
           </div>
 
-          <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-tight drop-shadow-lg">
+          <h1 className={`text-4xl md:text-6xl font-extrabold tracking-tight max-w-4xl mx-auto leading-tight ${tone.title}`}>
             {isShowcase && activeTenant ? (
               <>
-                <span style={{ color: isDark ? '#60a5fa' : '#ffffff' }}>
+                <span style={{ color: coverBelow ? accentColor : (isDark ? '#60a5fa' : '#ffffff') }}>
                   {activeTenant.name}
                 </span>
-                <span className="block text-xl font-normal text-white/90 mt-2">
+                <span className={`block text-xl font-normal mt-2 ${tone.subtitle}`}>
                   {activeTenant.description || 'Votre salon de beauté'}
                 </span>
               </>
@@ -647,7 +683,7 @@ export default function HomePage() {
             )}
           </h1>
           
-          <p className="mt-6 text-lg md:text-xl text-white/95 max-w-2xl mx-auto leading-relaxed drop-shadow-lg">
+          <p className={`mt-6 text-lg md:text-xl max-w-2xl mx-auto leading-relaxed ${tone.subtitle}`}>
             {getHeroSubtitle()}
           </p>
 
@@ -666,7 +702,7 @@ export default function HomePage() {
                   size="lg"
                   variant="outline"
                   asChild
-                  className="h-14 px-8 text-base bg-white/10 backdrop-blur-sm text-white border-white/20 hover:bg-white/20"
+                  className={`h-14 px-8 text-base ${tone.outline}`}
                 >
                   <Link to={getHeroSecondaryCtaLink()}>{getHeroSecondaryCtaText()}</Link>
                 </Button>
@@ -684,7 +720,7 @@ export default function HomePage() {
               </Button>
             ) : (
               <div className="space-y-4 text-center">
-                <p className="text-lg font-medium text-white drop-shadow-lg">
+                <p className={`text-lg font-medium ${tone.strong}`}>
                   {isSuperAdmin ? (
                     <>Bienvenue dans votre espace d'administration</>
                   ) : isAdmin || isEmployee ? (
@@ -712,16 +748,16 @@ export default function HomePage() {
               {getStats().map((stat) => (
                 <div 
                   key={stat.label} 
-                  className="text-center rounded-xl p-4 bg-white/10 backdrop-blur-sm border border-white/10 hover:bg-white/20 transition-all duration-300"
+                  className={`text-center rounded-xl p-4 border transition-all duration-300 ${tone.stat}`}
                 >
-                  <div className="text-3xl font-bold text-white">{stat.number}</div>
-                  <div className="text-sm text-white/80 mt-1">{stat.label}</div>
+                  <div className={`text-3xl font-bold ${tone.statNumber}`}>{stat.number}</div>
+                  <div className={`text-sm mt-1 ${tone.statLabel}`}>{stat.label}</div>
                 </div>
               ))}
             </div>
           )}
 
-          <div className="mt-12 inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 px-5 py-2.5 text-sm font-medium text-white hover:bg-white/20 transition-all duration-300">
+          <div className={`mt-12 inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-medium transition-all duration-300 ${tone.pill} ${tone.pillHover}`}>
             <Sparkles className="h-4 w-4" />
             <span>
               🤖 Notre assistant IA est disponible 24/7 ! Cliquez en bas à
@@ -730,6 +766,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      </>
     );
   };
 
