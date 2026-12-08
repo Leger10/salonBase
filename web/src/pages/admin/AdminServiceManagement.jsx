@@ -75,8 +75,10 @@ import {
   FolderOpen,
   Folder,
   Pencil,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { apiFetch } from "@/lib/api.js";
 import ServiceCard from "@/components/admin/ServiceCard.jsx";
 import ServicePrice from "@/components/ServicePrice.jsx";
 import { hasPromo, promoDiscountOf, validatePromoPrice } from "@/lib/servicePrice.js";
@@ -587,6 +589,30 @@ export default function AdminServiceManagement() {
     fetchCategories();
   }, [fetchTenantSlug, fetchServices, fetchCategories]);
 
+  // Catalogue de depart : ajoute les categories et services par defaut qui
+  // manquent au salon. Rien n'est modifie ni supprime ; on personnalise ensuite.
+  const [importingDefaults, setImportingDefaults] = useState(false);
+  const handleImportDefaults = useCallback(async () => {
+    if (importingDefaults) return;
+    setImportingDefaults(true);
+    try {
+      const { created } = await apiFetch("/api/admin/services/defaults", { method: "POST", body: {} });
+      if (!created?.services && !created?.categories) {
+        toast.info("Votre salon a déjà tous les services par défaut.");
+      } else {
+        toast.success(
+          `${created.services} service(s) et ${created.categories} catégorie(s) par défaut ajoutés. Personnalisez-les à votre guise.`
+        );
+      }
+      await Promise.all([fetchServices(), fetchCategories()]);
+    } catch (error) {
+      console.error("Erreur import services par défaut:", error);
+      toast.error(error?.message || "Impossible d'ajouter les services par défaut");
+    } finally {
+      setImportingDefaults(false);
+    }
+  }, [importingDefaults, fetchServices, fetchCategories]);
+
   // ============================================
   // GESTION DES CATÉGORIES
   // ============================================
@@ -1010,6 +1036,16 @@ export default function AdminServiceManagement() {
             <FolderOpen className="h-4 w-4" />
             {showCategoryManager ? "Masquer catégories" : "Gérer les catégories"}
           </Button>
+          <Button
+            variant="outline"
+            onClick={handleImportDefaults}
+            disabled={importingDefaults}
+            className="gap-2"
+            title="Ajoute les catégories et services par défaut qui manquent, sans toucher aux vôtres"
+          >
+            {importingDefaults ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            Services par défaut
+          </Button>
           <Button onClick={handleAdd} className="gap-2">
             <Plus className="h-4 w-4" /> Ajouter un service
           </Button>
@@ -1191,9 +1227,15 @@ export default function AdminServiceManagement() {
                 : "Commencez par ajouter votre premier service"}
             </p>
             {!searchTerm && activeTab === 'all' && (
-              <Button variant="link" onClick={handleAdd} className="mt-2">
-                Ajouter un service
-              </Button>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Button onClick={handleImportDefaults} disabled={importingDefaults} className="gap-2">
+                  {importingDefaults ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                  Partir des services par défaut
+                </Button>
+                <Button variant="outline" onClick={handleAdd}>
+                  Ajouter un service
+                </Button>
+              </div>
             )}
           </CardContent>
         </Card>

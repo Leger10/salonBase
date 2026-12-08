@@ -12,6 +12,7 @@ import { prisma } from './prisma.js';
 import { HttpError } from './middleware/auth.js';
 import { afterDelete, afterInsert, afterUpdate, WATCHED } from './push/hooks.js';
 import { awardSafely } from './loyalty.js';
+import { seedNewTenantSafely } from './tenant-defaults.js';
 import { assertSubscriptionActive } from './subscription-entitlement.js';
 import { assertServicePromo } from './service-price.js';
 
@@ -968,6 +969,10 @@ export async function runQuery(ctx, body) {
       await afterInsert(table.table, snake);
       // Fidelite : un encaissement termine credite le client (une seule fois).
       if (table.table === 'transactions') await awardSafely(snake.map((r) => r.id).filter(Boolean));
+      // Nouveau salon : categories et services par defaut (ex-trigger Supabase).
+      if (table.table === 'tenants') {
+        for (const row of createdList) await seedNewTenantSafely(row.id);
+      }
       return {
         data: snake,
         error: null,
